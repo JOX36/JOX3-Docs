@@ -39,6 +39,19 @@ jobs:
             echo "::warning::No está el secreto KEYSTORE_BASE64: el APK queda sin firmar (solo sirve para revisar que compila)."
           fi
 
+      - name: Descargar lectores de Word y Excel
+        run: |
+          LIB=app/src/main/assets/web/lib
+          mkdir -p "$LIB"
+          curl -fsSL --retry 3 -o "$LIB/mammoth.browser.min.js" https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js
+          curl -fsSL --retry 3 -o "$LIB/xlsx.full.min.js" https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js
+          ls -la "$LIB"
+          # Deben ser archivos de verdad, no páginas de error
+          test "$(stat -c%s "$LIB/mammoth.browser.min.js")" -gt 100000
+          test "$(stat -c%s "$LIB/xlsx.full.min.js")" -gt 300000
+          grep -q "convertToHtml" "$LIB/mammoth.browser.min.js"
+          grep -q "SheetNames" "$LIB/xlsx.full.min.js"
+
       - name: Compilar
         env:
           VERSION_CODE: ${{ github.run_number }}

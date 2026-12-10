@@ -9,3 +9,5 @@ build/
 .cxx
 *.jks
 *.keystore
+# Se descargan en GitHub Actions al compilar
+app/src/main/assets/web/lib/

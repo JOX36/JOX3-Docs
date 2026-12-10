@@ -72,6 +72,15 @@ fun ViewerScreen(item: DocItem, onBack: () -> Unit) {
         DocType.PDF -> PdfViewerScreen(item, onBack)
         DocType.IMAGE -> ImageViewerScreen(item, onBack)
         DocType.TEXT -> TextViewerScreen(item, onBack)
+        DocType.EXCEL -> OfficeViewerScreen(item, OfficeKind.SHEET, onBack)
+        DocType.WORD ->
+            if (item.name.endsWith(".docx", ignoreCase = true) ||
+                item.mime.contains("wordprocessingml")
+            ) {
+                OfficeViewerScreen(item, OfficeKind.WORD, onBack)
+            } else {
+                UnsupportedScreen(item, onBack)
+            }
         else -> UnsupportedScreen(item, onBack)
     }
 }
@@ -268,7 +277,7 @@ fun TextViewerScreen(item: DocItem, onBack: () -> Unit) {
 @Composable
 fun UnsupportedScreen(item: DocItem, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val soon = item.type == DocType.WORD || item.type == DocType.EXCEL
+    val oldWord = item.type == DocType.WORD
     Scaffold(topBar = { SimpleTopBar(item, onBack) }) { pad ->
         Column(
             Modifier
@@ -281,7 +290,8 @@ fun UnsupportedScreen(item: DocItem, onBack: () -> Unit) {
             TypeBadge(item.type)
             Spacer(Modifier.height(16.dp))
             Text(
-                if (soon) "El visor de Word y Excel llega en la próxima etapa."
+                if (oldWord) "Este documento está en un formato antiguo de Word (.doc, .rtf u .odt). " +
+                    "Por ahora ábrelo con otra app; los .docx sí se ven aquí."
                 else "Este tipo de archivo todavía no se puede ver aquí.",
                 textAlign = TextAlign.Center,
                 fontWeight = FontWeight.SemiBold,

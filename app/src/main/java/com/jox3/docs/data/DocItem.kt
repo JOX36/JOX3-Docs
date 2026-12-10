@@ -15,9 +15,9 @@ enum class DocType(val label: String, val color: Long) {
 
 private val imageExt = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
 private val wordExt = setOf("doc", "docx", "odt", "rtf")
-private val excelExt = setOf("xls", "xlsx", "ods")
+private val excelExt = setOf("xls", "xlsx", "ods", "csv")
 private val textExt = setOf(
-    "txt", "csv", "log", "md", "json", "xml", "html", "htm", "ini", "cfg", "conf",
+    "txt", "log", "md", "json", "xml", "html", "htm", "ini", "cfg", "conf",
     "yml", "yaml", "kt", "java", "py", "js", "css", "sql", "sh", "m3u", "m3u8", "srt",
 )
 
@@ -28,7 +28,8 @@ fun detectType(name: String, mime: String?): DocType {
         m == "application/pdf" || ext == "pdf" -> DocType.PDF
         m.startsWith("image/") || ext in imageExt -> DocType.IMAGE
         ext in wordExt || m.contains("wordprocessingml") || m == "application/msword" -> DocType.WORD
-        ext in excelExt || m.contains("spreadsheetml") || m.contains("ms-excel") -> DocType.EXCEL
+        ext in excelExt || m.contains("spreadsheetml") || m.contains("ms-excel") ||
+            m == "text/csv" || m == "text/comma-separated-values" || m.contains("opendocument.spreadsheet") -> DocType.EXCEL
         ext in textExt || m.startsWith("text/") || m == "application/json" -> DocType.TEXT
         else -> DocType.OTHER
     }
