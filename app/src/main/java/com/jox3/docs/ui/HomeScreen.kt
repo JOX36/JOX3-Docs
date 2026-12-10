@@ -135,7 +135,7 @@ fun HomeScreen(
             ) {
                 ActionCard(
                     title = "Abrir archivo",
-                    subtitle = "PDF, imágenes, texto",
+                    subtitle = "PDF, Word, Excel y más",
                     container = MaterialTheme.colorScheme.primaryContainer,
                     content = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
