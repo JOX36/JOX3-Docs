@@ -140,7 +140,7 @@ private fun createWebView(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OfficeViewerScreen(item: DocItem, kind: OfficeKind, onBack: () -> Unit) {
+fun OfficeViewerScreen(item: DocItem, kind: OfficeKind, onBack: () -> Unit, extras: ViewerExtras? = null) {
     val ctx = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -274,6 +274,12 @@ fun OfficeViewerScreen(item: DocItem, kind: OfficeKind, onBack: () -> Unit) {
                                     trailingIcon = { Checkbox(checked = night, onCheckedChange = null) },
                                     onClick = { night = !night; menu = false },
                                 )
+                                if (extras != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Guardar copia en el celular") },
+                                        onClick = { menu = false; extras.onExport() },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Abrir con otra app") },
                                     onClick = { menu = false; openWithOtherApp(ctx, item) },

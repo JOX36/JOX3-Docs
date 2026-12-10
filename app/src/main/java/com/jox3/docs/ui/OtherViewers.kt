@@ -73,18 +73,29 @@ class ScanActions(
     val onDelete: () -> Unit,
 )
 
+/** Acciones comunes de los visores: guardar copia y abrir herramientas. */
+class ViewerExtras(
+    val onExport: () -> Unit,
+    val onTool: (Tool) -> Unit,
+)
+
 @Composable
-fun ViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions? = null) {
+fun ViewerScreen(
+    item: DocItem,
+    onBack: () -> Unit,
+    scanActions: ScanActions? = null,
+    extras: ViewerExtras? = null,
+) {
     when (item.type) {
-        DocType.PDF -> PdfViewerScreen(item, onBack, scanActions)
+        DocType.PDF -> PdfViewerScreen(item, onBack, scanActions, extras)
         DocType.IMAGE -> ImageViewerScreen(item, onBack)
         DocType.TEXT -> TextViewerScreen(item, onBack)
-        DocType.EXCEL -> OfficeViewerScreen(item, OfficeKind.SHEET, onBack)
+        DocType.EXCEL -> OfficeViewerScreen(item, OfficeKind.SHEET, onBack, extras)
         DocType.WORD ->
             if (item.name.endsWith(".docx", ignoreCase = true) ||
                 item.mime.contains("wordprocessingml")
             ) {
-                OfficeViewerScreen(item, OfficeKind.WORD, onBack)
+                OfficeViewerScreen(item, OfficeKind.WORD, onBack, extras)
             } else {
                 UnsupportedScreen(item, onBack)
             }

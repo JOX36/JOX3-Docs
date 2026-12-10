@@ -56,6 +56,13 @@ import com.jox3.docs.data.DocItem
 import com.jox3.docs.data.DocRepository
 import com.jox3.docs.ui.HomeScreen
 import com.jox3.docs.ui.ScanActions
+import com.jox3.docs.ui.Tool
+import com.jox3.docs.ui.ToolsScreen
+import com.jox3.docs.ui.ViewerExtras
+import android.content.Context
+import androidx.activity.result.contract.ActivityResultContract
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.jox3.docs.ui.JoxTheme
 import com.jox3.docs.ui.ViewerScreen
 import com.jox3.docs.ui.toast
@@ -66,6 +73,19 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object Home : Screen
     data class Viewer(val item: DocItem) : Screen
+    data class Tools(val preset: DocItem? = null, val tool: Tool? = null) : Screen
+}
+
+/** "Guardar como…" del sistema, con nombre y tipo de archivo. */
+private class CreateFileContract : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: Context, input: Pair<String, String>): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(input.second.ifBlank { "application/octet-stream" })
+            .putExtra(Intent.EXTRA_TITLE, input.first)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        if (resultCode == Activity.RESULT_OK) intent?.data else null
 }
 
 class MainActivity : ComponentActivity() {
@@ -86,6 +106,34 @@ class MainActivity : ComponentActivity() {
             if (uri != null) openUri(uri)
         }
 
+    private var exportItem: DocItem? = null
+    private val exportLauncher = registerForActivityResult(CreateFileContract()) { dest ->
+        val item = exportItem
+        exportItem = null
+        if (dest == null || item == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val input = contentResolver.openInputStream(Uri.parse(item.uri))
+                        ?: throw java.io.IOException("No se pudo leer el archivo")
+                    input.use { i ->
+                        val output = contentResolver.openOutputStream(dest)
+                            ?: throw java.io.IOException("No se pudo escribir en el celular")
+                        output.use { o -> i.copyTo(o) }
+                    }
+                }
+                toast(this@MainActivity, "Copia guardada en el celular")
+            } catch (e: Exception) {
+                toast(this@MainActivity, "No se pudo guardar: ${e.message}")
+            }
+        }
+    }
+
+    private fun exportCopy(item: DocItem) {
+        exportItem = item
+        exportLauncher.launch(item.name to item.mime)
+    }
+
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
             val target = appendTarget
@@ -105,6 +153,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         repo = DocRepository(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { com.jox3.docs.data.PdfTools.init(applicationContext) } }
         if (savedInstanceState == null) handleIntent(intent)
         setContent { JoxTheme { App() } }
     }
@@ -225,6 +274,7 @@ class MainActivity : ComponentActivity() {
                     onScan = { startScan() },
                     isScan = { repo.isScan(it) },
                     onAbout = { about = true },
+                    onTools = { screen = Screen.Tools() },
                 )
 
                 is Screen.Viewer -> {
@@ -240,7 +290,34 @@ class MainActivity : ComponentActivity() {
                         null
                     }
                     key(item) {
-                        ViewerScreen(item, onBack = { goHome() }, scanActions = actions)
+                        ViewerScreen(
+                            item,
+                            onBack = { goHome() },
+                            scanActions = actions,
+                            extras = ViewerExtras(
+                                onExport = { exportCopy(item) },
+                                onTool = { tool -> screen = Screen.Tools(item, tool) },
+                            ),
+                        )
+                    }
+                }
+
+                is Screen.Tools -> {
+                    key(s) {
+                        ToolsScreen(
+                            repo = repo,
+                            preset = s.preset,
+                            presetTool = s.tool,
+                            onBack = {
+                                val p = s.preset
+                                if (p != null) screen = Screen.Viewer(p) else goHome()
+                            },
+                            onResult = { result ->
+                                refreshTick++
+                                toast(this@MainActivity, "Guardado en Mis archivos")
+                                open(result)
+                            },
+                        )
                     }
                 }
             }
