@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Hoja -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35,27 L62,27 L74,39 L74,81 L35,81 Z" />
+    <!-- Esquina doblada -->
+    <path
+        android:fillColor="#BBDEFB"
+        android:pathData="M62,27 L62,39 L74,39 Z" />
+    <!-- Renglones -->
+    <path
+        android:fillColor="#FF6D00"
+        android:pathData="M42,44 L56,44 L56,48 L42,48 Z" />
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M42,54 L67,54 L67,58 L42,58 Z" />
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M42,63 L67,63 L67,67 L42,67 Z" />
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M42,72 L59,72 L59,76 L42,76 Z" />
+</vector>
