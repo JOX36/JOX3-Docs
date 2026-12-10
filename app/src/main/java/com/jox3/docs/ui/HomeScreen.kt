@@ -78,6 +78,7 @@ fun HomeScreen(
     onPick: () -> Unit,
     onScan: () -> Unit,
     onAbout: () -> Unit,
+    onTools: () -> Unit,
     isScan: (DocItem) -> Boolean,
 ) {
     val ctx = LocalContext.current
@@ -151,6 +152,16 @@ fun HomeScreen(
                     onClick = onScan,
                 )
             }
+            ActionCard(
+                title = "Herramientas PDF",
+                subtitle = "Unir, dividir, organizar, comprimir, contraseña, fotos a PDF",
+                container = MaterialTheme.colorScheme.surfaceVariant,
+                content = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                onClick = onTools,
+            )
 
             OutlinedTextField(
                 value = query,
@@ -173,7 +184,7 @@ fun HomeScreen(
 
             TabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 8.dp)) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Recientes") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Mis escaneos (${scans.size})") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Mis archivos (${scans.size})") })
             }
 
             val isScans = tab == 1
@@ -184,7 +195,7 @@ fun HomeScreen(
             if (list.isEmpty()) {
                 EmptyState(
                     if (query.isNotBlank()) "No hay resultados para \"$query\""
-                    else if (isScans) "Aún no has escaneado documentos.\nToca Escanear para empezar."
+                    else if (isScans) "Aquí quedan tus escaneos y los PDF que crees con las herramientas.\nToca Escanear para empezar."
                     else "Aquí aparecerán los documentos que abras.\nTambién puedes abrirlos desde WhatsApp o Descargas con \"Abrir con JOX3 Docs\"."
                 )
             } else {

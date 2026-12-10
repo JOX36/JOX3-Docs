@@ -74,6 +74,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.webkit:webkit:1.12.1")
 
+    // Herramientas PDF: unir, dividir, comprimir, contraseñas (Apache PDFBox para Android)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 

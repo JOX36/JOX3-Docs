@@ -125,14 +125,19 @@ class DocRepository(private val ctx: Context) {
         onProgress: (String) -> Unit,
     ): DocItem = withContext(Dispatchers.Default) {
         val file = File(Uri.parse(item.uri).path ?: throw IOException("Archivo no válido"))
-        onProgress("Leyendo el documento…")
-        val existing = readPdfPages(file)
         val added = images.mapIndexed { i, uri ->
             onProgress("Procesando página nueva ${i + 1} de ${images.size}…")
             preparePage(uri, straighten)
         }
+        onProgress("Guardando…")
         val tmp = File(file.parentFile, ".tmp-${System.currentTimeMillis()}.pdf")
-        JpegPdfWriter.write(existing + added, tmp)
+        try {
+            // Las páginas que ya tenía se conservan tal cual (sin perder calidad)
+            PdfTools.appendJpegPages(ctx, file, added, tmp)
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
         if (!file.delete() || !tmp.renameTo(file)) {
             tmp.delete()
             throw IOException("No se pudo guardar el documento")
@@ -140,6 +145,25 @@ class DocRepository(private val ctx: Context) {
         removeRecent(item.uri)
         itemForFile(file)
     }
+
+    /** Convierte fotos (de la galería o de archivos) en un PDF nuevo. */
+    suspend fun imagesToPdf(
+        name: String,
+        images: List<Uri>,
+        onProgress: (String) -> Unit,
+    ): File = withContext(Dispatchers.Default) {
+        val pages = images.mapIndexed { i, uri ->
+            onProgress("Agregando imagen ${i + 1} de ${images.size}…")
+            preparePage(uri, false)
+        }
+        val out = uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Imágenes" } + ".pdf")
+        JpegPdfWriter.write(pages, out)
+        out
+    }
+
+    /** Archivo nuevo (sin repetir nombre) dentro de "Mis archivos". */
+    fun newOutputFile(name: String): File =
+        uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Documento" } + ".pdf")
 
     private fun preparePage(uri: Uri, straighten: Boolean): JpegPdfWriter.Page {
         var bmp = decodeScaled(uri, 2600) ?: throw IOException("No se pudo leer una página")
@@ -161,6 +185,22 @@ class DocRepository(private val ctx: Context) {
     }
 
     private fun decodeScaled(uri: Uri, maxSide: Int): android.graphics.Bitmap? {
+        // En Android 9+ ImageDecoder respeta la orientación de la foto (EXIF)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val decoded = try {
+                val src = android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri)
+                android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    val side = maxOf(info.size.width, info.size.height)
+                    var sample = 1
+                    while (side / (sample * 2) >= maxSide) sample *= 2
+                    decoder.setTargetSampleSize(sample)
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } catch (e: Exception) {
+                null
+            }
+            if (decoded != null) return fitInside(decoded, maxSide)
+        }
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0) return null
@@ -173,6 +213,21 @@ class DocRepository(private val ctx: Context) {
         val decoded = ctx.contentResolver.openInputStream(uri)?.use {
             android.graphics.BitmapFactory.decodeStream(it, null, opts)
         } ?: return null
+        return fitInside(decoded, maxSide)
+    }
+
+    private fun fitInside(decoded: android.graphics.Bitmap, maxSide: Int): android.graphics.Bitmap {
+        val scaled = fitScaled(decoded, maxSide)
+        // Fondo blanco (las imágenes PNG transparentes quedarían negras en JPEG)
+        val out = android.graphics.Bitmap.createBitmap(scaled.width, scaled.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.drawBitmap(scaled, 0f, 0f, null)
+        scaled.recycle()
+        return out
+    }
+
+    private fun fitScaled(decoded: android.graphics.Bitmap, maxSide: Int): android.graphics.Bitmap {
         val side = maxOf(decoded.width, decoded.height)
         if (side <= maxSide) return decoded
         val f = maxSide.toFloat() / side
@@ -181,38 +236,6 @@ class DocRepository(private val ctx: Context) {
         )
         if (scaled !== decoded) decoded.recycle()
         return scaled
-    }
-
-    /** Vuelve a dibujar cada página del PDF como foto, a su resolución original. */
-    private fun readPdfPages(file: File): List<JpegPdfWriter.Page> {
-        val pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
-        val renderer = android.graphics.pdf.PdfRenderer(pfd)
-        try {
-            return (0 until renderer.pageCount).map { i ->
-                val page = renderer.openPage(i)
-                try {
-                    var w = (page.width * JpegPdfWriter.DPI / 72f).toInt()
-                    var h = (page.height * JpegPdfWriter.DPI / 72f).toInt()
-                    val side = maxOf(w, h)
-                    if (side > 3000) {
-                        val f = 3000f / side; w = (w * f).toInt(); h = (h * f).toInt()
-                    }
-                    val bmp = android.graphics.Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
-                    bmp.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                    val bytes = java.io.ByteArrayOutputStream()
-                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
-                    val result = JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height)
-                    bmp.recycle()
-                    result
-                } finally {
-                    page.close()
-                }
-            }
-        } finally {
-            renderer.close()
-            pfd.close()
-        }
     }
 
     private fun cleanFileName(n: String) =

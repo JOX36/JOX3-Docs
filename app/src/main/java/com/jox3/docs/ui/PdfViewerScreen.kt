@@ -39,6 +39,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.jox3.docs.data.PdfTools
+import com.jox3.docs.data.WrongPasswordException
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -168,7 +175,12 @@ private val nightFilter = ColorFilter.colorMatrix(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PdfViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions? = null) {
+fun PdfViewerScreen(
+    item: DocItem,
+    onBack: () -> Unit,
+    scanActions: ScanActions? = null,
+    extras: ViewerExtras? = null,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var doc by remember { mutableStateOf<PdfDoc?>(null) }
@@ -182,13 +194,35 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions?
     val listState = rememberLazyListState()
     val hScroll = rememberScrollState()
 
+    var askPassword by remember { mutableStateOf(false) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+    var unlocking by remember { mutableStateOf(false) }
     LaunchedEffect(item.uri) {
         try {
             doc = PdfDoc.open(ctx, Uri.parse(item.uri))
         } catch (e: SecurityException) {
-            error = "Este PDF tiene contraseña. Abrir PDF protegidos llegará en una próxima versión."
+            askPassword = true
         } catch (e: Exception) {
             error = "No se pudo abrir el PDF.\n${e.message ?: ""}"
+        }
+    }
+
+    fun tryPassword(pwd: String) {
+        unlocking = true
+        passwordError = null
+        scope.launch {
+            try {
+                val tmp = java.io.File(ctx.cacheDir, "abierto-con-clave.pdf")
+                PdfTools.unlock(ctx, Uri.parse(item.uri), item.name, pwd, tmp)
+                doc = PdfDoc.open(ctx, Uri.fromFile(tmp))
+                askPassword = false
+            } catch (e: WrongPasswordException) {
+                passwordError = "Contraseña incorrecta"
+            } catch (e: Throwable) {
+                passwordError = "No se pudo abrir: ${e.message}"
+            } finally {
+                unlocking = false
+            }
         }
     }
     DisposableEffect(item.uri) {
@@ -246,6 +280,20 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions?
                                 enabled = scale != 1f,
                                 onClick = { scale = 1f; menu = false },
                             )
+                            if (extras != null) {
+                                HorizontalDivider()
+                                Tool.entries.filter { it != Tool.MERGE && it != Tool.IMAGES }.forEach { t ->
+                                    DropdownMenuItem(
+                                        text = { Text(t.title) },
+                                        onClick = { menu = false; extras.onTool(t) },
+                                    )
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Guardar copia en el celular") },
+                                    onClick = { menu = false; extras.onExport() },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Abrir con otra app") },
                                 onClick = { openWithOtherApp(ctx, item); menu = false },
@@ -266,6 +314,13 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions?
             when {
                 error != null -> Text(
                     error!!,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(32.dp),
+                )
+
+                d == null && askPassword -> Text(
+                    "Este PDF tiene contraseña.",
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(32.dp),
@@ -341,6 +396,35 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions?
                 }
             }
         }
+    }
+
+    if (askPassword) {
+        var pwd by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("PDF con contraseña") },
+            text = {
+                Column {
+                    Text("Escribe la contraseña para abrir \"${item.name}\".")
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = pwd,
+                        onValueChange = { pwd = it },
+                        label = { Text("Contraseña") },
+                        singleLine = true,
+                        isError = passwordError != null,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    passwordError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (unlocking) LinearProgressIndicator(Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pwd.isNotEmpty() && !unlocking, onClick = { tryPassword(pwd) }) { Text("Abrir") }
+            },
+            dismissButton = { TextButton(onClick = onBack) { Text("Cancelar") } },
+        )
     }
 
     if (renaming && scanActions != null) {
