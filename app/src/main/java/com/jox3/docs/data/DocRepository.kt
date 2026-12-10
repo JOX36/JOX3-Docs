@@ -89,12 +89,134 @@ class DocRepository(private val ctx: Context) {
         time = f.lastModified(),
     )
 
-    suspend fun saveScan(pdf: Uri): File = withContext(Dispatchers.IO) {
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date())
-        val out = uniqueFile(scansDir, "Escaneo $stamp.pdf")
-        copy(pdf, out)
+    fun defaultScanName(): String =
+        "Escaneo " + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
+
+    fun isScan(item: DocItem): Boolean {
+        val u = Uri.parse(item.uri)
+        return u.scheme == "file" && (u.path ?: "").startsWith(scansDir.absolutePath)
+    }
+
+    var straightenByDefault: Boolean
+        get() = prefs.getBoolean("straighten", true)
+        set(v) = prefs.edit().putBoolean("straighten", v).apply()
+
+    /** Crea un PDF nuevo con las fotos del escáner. */
+    suspend fun createScan(
+        name: String,
+        images: List<Uri>,
+        straighten: Boolean,
+        onProgress: (String) -> Unit,
+    ): File = withContext(Dispatchers.Default) {
+        val pages = images.mapIndexed { i, uri ->
+            onProgress("Procesando página ${i + 1} de ${images.size}…")
+            preparePage(uri, straighten)
+        }
+        val out = uniqueFile(scansDir, cleanFileName(name).ifEmpty { defaultScanName() } + ".pdf")
+        JpegPdfWriter.write(pages, out)
         out
     }
+
+    /** Agrega páginas nuevas al final de un escaneo existente. */
+    suspend fun appendToScan(
+        item: DocItem,
+        images: List<Uri>,
+        straighten: Boolean,
+        onProgress: (String) -> Unit,
+    ): DocItem = withContext(Dispatchers.Default) {
+        val file = File(Uri.parse(item.uri).path ?: throw IOException("Archivo no válido"))
+        onProgress("Leyendo el documento…")
+        val existing = readPdfPages(file)
+        val added = images.mapIndexed { i, uri ->
+            onProgress("Procesando página nueva ${i + 1} de ${images.size}…")
+            preparePage(uri, straighten)
+        }
+        val tmp = File(file.parentFile, ".tmp-${System.currentTimeMillis()}.pdf")
+        JpegPdfWriter.write(existing + added, tmp)
+        if (!file.delete() || !tmp.renameTo(file)) {
+            tmp.delete()
+            throw IOException("No se pudo guardar el documento")
+        }
+        removeRecent(item.uri)
+        itemForFile(file)
+    }
+
+    private fun preparePage(uri: Uri, straighten: Boolean): JpegPdfWriter.Page {
+        var bmp = decodeScaled(uri, 2600) ?: throw IOException("No se pudo leer una página")
+        if (straighten) {
+            val fixed = try {
+                ScanProcessor.straighten(bmp)
+            } catch (e: OutOfMemoryError) {
+                bmp
+            }
+            if (fixed !== bmp) {
+                bmp.recycle(); bmp = fixed
+            }
+        }
+        val bytes = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, bytes)
+        val page = JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height)
+        bmp.recycle()
+        return page
+    }
+
+    private fun decodeScaled(uri: Uri, maxSide: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
+        val decoded = ctx.contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        val side = maxOf(decoded.width, decoded.height)
+        if (side <= maxSide) return decoded
+        val f = maxSide.toFloat() / side
+        val scaled = android.graphics.Bitmap.createScaledBitmap(
+            decoded, (decoded.width * f).toInt().coerceAtLeast(1), (decoded.height * f).toInt().coerceAtLeast(1), true
+        )
+        if (scaled !== decoded) decoded.recycle()
+        return scaled
+    }
+
+    /** Vuelve a dibujar cada página del PDF como foto, a su resolución original. */
+    private fun readPdfPages(file: File): List<JpegPdfWriter.Page> {
+        val pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = android.graphics.pdf.PdfRenderer(pfd)
+        try {
+            return (0 until renderer.pageCount).map { i ->
+                val page = renderer.openPage(i)
+                try {
+                    var w = (page.width * JpegPdfWriter.DPI / 72f).toInt()
+                    var h = (page.height * JpegPdfWriter.DPI / 72f).toInt()
+                    val side = maxOf(w, h)
+                    if (side > 3000) {
+                        val f = 3000f / side; w = (w * f).toInt(); h = (h * f).toInt()
+                    }
+                    val bmp = android.graphics.Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    val bytes = java.io.ByteArrayOutputStream()
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
+                    val result = JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height)
+                    bmp.recycle()
+                    result
+                } finally {
+                    page.close()
+                }
+            }
+        } finally {
+            renderer.close()
+            pfd.close()
+        }
+    }
+
+    private fun cleanFileName(n: String) =
+        n.trim().removeSuffix(".pdf").replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()
 
     fun renameScan(item: DocItem, newName: String): DocItem? {
         val f = File(Uri.parse(item.uri).path ?: return null)

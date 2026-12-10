@@ -1,0 +1,91 @@
+package com.jox3.docs.data
+
+import java.io.File
+import java.io.OutputStream
+import java.util.Locale
+
+/**
+ * Escribe un PDF donde cada página es una foto JPEG, sin volver a comprimirla.
+ * Así los escaneos pesan poco y se comparten rápido por WhatsApp.
+ */
+object JpegPdfWriter {
+
+    class Page(val jpeg: ByteArray, val width: Int, val height: Int)
+
+    /** Resolución con la que se calcula el tamaño de la hoja. */
+    const val DPI = 200
+
+    fun write(pages: List<Page>, out: File) {
+        require(pages.isNotEmpty())
+        out.outputStream().buffered().use { raw ->
+            val os = CountingStream(raw)
+            val offsets = ArrayList<Long>()
+            fun obj(num: Int, body: () -> Unit) {
+                while (offsets.size < num) offsets.add(0)
+                offsets[num - 1] = os.count
+                os.text("$num 0 obj\n")
+                body()
+                os.text("\nendobj\n")
+            }
+
+            os.text("%PDF-1.4\n")
+            os.write(byteArrayOf('%'.code.toByte(), 0xE2.toByte(), 0xE3.toByte(), 0xCF.toByte(), 0xD3.toByte(), '\n'.code.toByte()))
+
+            val kids = pages.indices.joinToString(" ") { "${3 + it * 3} 0 R" }
+            obj(1) { os.text("<< /Type /Catalog /Pages 2 0 R >>") }
+            obj(2) { os.text("<< /Type /Pages /Kids [$kids] /Count ${pages.size} >>") }
+
+            pages.forEachIndexed { i, p ->
+                val base = 3 + i * 3
+                val wPt = fmt(p.width * 72.0 / DPI)
+                val hPt = fmt(p.height * 72.0 / DPI)
+                obj(base) {
+                    os.text(
+                        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $wPt $hPt] " +
+                            "/Resources << /XObject << /Im0 ${base + 2} 0 R >> >> /Contents ${base + 1} 0 R >>"
+                    )
+                }
+                val content = "q $wPt 0 0 $hPt 0 0 cm /Im0 Do Q"
+                obj(base + 1) {
+                    os.text("<< /Length ${content.length} >>\nstream\n$content\nendstream")
+                }
+                obj(base + 2) {
+                    os.text(
+                        "<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} " +
+                            "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.size} >>\nstream\n"
+                    )
+                    os.write(p.jpeg)
+                    os.text("\nendstream")
+                }
+            }
+
+            val xref = os.count
+            val size = offsets.size + 1
+            val sb = StringBuilder()
+            sb.append("xref\n0 $size\n0000000000 65535 f \n")
+            for (o in offsets) sb.append(String.format(Locale.US, "%010d 00000 n \n", o))
+            sb.append("trailer\n<< /Size $size /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n")
+            os.text(sb.toString())
+            os.flush()
+        }
+    }
+
+    private fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
+
+    private class CountingStream(private val inner: OutputStream) : OutputStream() {
+        var count = 0L
+            private set
+
+        override fun write(b: Int) {
+            inner.write(b); count++
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            inner.write(b, off, len); count += len
+        }
+
+        override fun flush() = inner.flush()
+
+        fun text(s: String) = write(s.toByteArray(Charsets.ISO_8859_1))
+    }
+}

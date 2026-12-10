@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +55,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.jox3.docs.data.DocItem
 import com.jox3.docs.data.DocRepository
 import com.jox3.docs.ui.HomeScreen
+import com.jox3.docs.ui.ScanActions
 import com.jox3.docs.ui.JoxTheme
 import com.jox3.docs.ui.ViewerScreen
 import com.jox3.docs.ui.toast
@@ -67,6 +74,12 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf<Screen>(Screen.Home)
     private var loading by mutableStateOf(false)
     private var refreshTick by mutableIntStateOf(0)
+    private var progressText by mutableStateOf<String?>(null)
+
+    /** Fotos que devolvió el escáner, esperando nombre (o para agregar a un PDF). */
+    private class PendingScan(val images: List<Uri>, val appendTo: DocItem?)
+    private var pendingScan by mutableStateOf<PendingScan?>(null)
+    private var appendTarget: DocItem? = null
 
     private val pickLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -75,27 +88,17 @@ class MainActivity : ComponentActivity() {
 
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
+            val target = appendTarget
+            appendTarget = null
             if (res.resultCode != Activity.RESULT_OK) return@registerForActivityResult
             val data = res.data ?: return@registerForActivityResult
             val result = GmsDocumentScanningResult.fromActivityResultIntent(data)
-            val pdf = result?.pdf?.uri
-            if (pdf == null) {
+            val images = result?.pages?.map { it.imageUri }.orEmpty()
+            if (images.isEmpty()) {
                 toast(this, "No se recibió el documento escaneado")
                 return@registerForActivityResult
             }
-            lifecycleScope.launch {
-                loading = true
-                try {
-                    val file = repo.saveScan(pdf)
-                    refreshTick++
-                    toast(this@MainActivity, "Guardado en Mis escaneos")
-                    open(repo.itemForFile(file))
-                } catch (e: Exception) {
-                    toast(this@MainActivity, "No se pudo guardar: ${e.message}")
-                } finally {
-                    loading = false
-                }
-            }
+            pendingScan = PendingScan(images, target)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,11 +147,55 @@ class MainActivity : ComponentActivity() {
         refreshTick++
     }
 
-    private fun startScan() {
+    private fun saveScan(p: PendingScan, name: String, straighten: Boolean) {
+        pendingScan = null
+        repo.straightenByDefault = straighten
+        lifecycleScope.launch {
+            loading = true
+            try {
+                val target = p.appendTo
+                val item = if (target != null) {
+                    repo.appendToScan(target, p.images, straighten) { progressText = it }
+                        .also { toast(this@MainActivity, "Páginas agregadas") }
+                } else {
+                    repo.itemForFile(repo.createScan(name, p.images, straighten) { progressText = it })
+                        .also { toast(this@MainActivity, "Guardado en Mis escaneos") }
+                }
+                refreshTick++
+                open(item)
+            } catch (e: Exception) {
+                toast(this@MainActivity, "No se pudo guardar: ${e.message}")
+            } catch (e: OutOfMemoryError) {
+                toast(this@MainActivity, "Sin memoria suficiente. Intenta con menos páginas.")
+            } finally {
+                loading = false
+                progressText = null
+            }
+        }
+    }
+
+    private fun renameScan(item: DocItem, newName: String) {
+        val renamed = repo.renameScan(item, newName)
+        if (renamed == null) {
+            toast(this, "No se pudo renombrar (¿nombre repetido?)")
+        } else {
+            refreshTick++
+            open(renamed)
+        }
+    }
+
+    private fun deleteScan(item: DocItem) {
+        repo.deleteScan(item)
+        toast(this, "Escaneo eliminado")
+        goHome()
+    }
+
+    private fun startScan(appendTo: DocItem? = null) {
+        appendTarget = appendTo
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(100)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
         GmsDocumentScanning.getClient(options)
@@ -176,12 +223,25 @@ class MainActivity : ComponentActivity() {
                     onOpen = { open(it) },
                     onPick = { pickLauncher.launch(arrayOf("*/*")) },
                     onScan = { startScan() },
+                    isScan = { repo.isScan(it) },
                     onAbout = { about = true },
                 )
 
                 is Screen.Viewer -> {
                     BackHandler { goHome() }
-                    ViewerScreen(s.item, onBack = { goHome() })
+                    val item = s.item
+                    val actions = if (repo.isScan(item)) {
+                        ScanActions(
+                            onAddPages = { startScan(appendTo = item) },
+                            onRename = { renameScan(item, it) },
+                            onDelete = { deleteScan(item) },
+                        )
+                    } else {
+                        null
+                    }
+                    key(item) {
+                        ViewerScreen(item, onBack = { goHome() }, scanActions = actions)
+                    }
                 }
             }
         }
@@ -192,7 +252,35 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .background(Color(0x66000000)),
                 contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    progressText?.let {
+                        Spacer(Modifier.height(16.dp))
+                        Text(it, color = Color.White)
+                    }
+                }
+            }
+        }
+
+        pendingScan?.let { p ->
+            if (p.appendTo != null) {
+                AppendScanDialog(
+                    count = p.images.size,
+                    target = p.appendTo.name,
+                    straightenDefault = repo.straightenByDefault,
+                    onSave = { straighten -> saveScan(p, "", straighten) },
+                    onDiscard = { pendingScan = null },
+                )
+            } else {
+                SaveScanDialog(
+                    count = p.images.size,
+                    defaultName = repo.defaultScanName(),
+                    straightenDefault = repo.straightenByDefault,
+                    onSave = { name, straighten -> saveScan(p, name, straighten) },
+                    onDiscard = { pendingScan = null },
+                )
+            }
         }
 
         update?.let { UpdateDialog(it, onDismiss = { update = null }) }
@@ -282,5 +370,91 @@ private fun AboutDialog(onDismiss: () -> Unit, onFound: (UpdateInfo) -> Unit) {
             }) { Text("Buscar actualizaciones") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun StraightenRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Enderezar texto", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Corrige hojas o tiquetes torcidos o curvados",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SaveScanDialog(
+    count: Int,
+    defaultName: String,
+    straightenDefault: Boolean,
+    onSave: (String, Boolean) -> Unit,
+    onDiscard: () -> Unit,
+) {
+    var name by remember { mutableStateOf(defaultName) }
+    var straighten by remember { mutableStateOf(straightenDefault) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (count == 1) "Guardar escaneo (1 página)" else "Guardar escaneo ($count páginas)") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nombre del documento") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                StraightenRow(straighten) { straighten = it }
+                if (confirmDiscard) {
+                    Text(
+                        "¿Seguro? Se perderá lo escaneado. Toca Descartar otra vez.",
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, straighten) }) { Text("Guardar") }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (confirmDiscard) onDiscard() else confirmDiscard = true }) {
+                Text("Descartar")
+            }
+        },
+    )
+}
+
+@Composable
+private fun AppendScanDialog(
+    count: Int,
+    target: String,
+    straightenDefault: Boolean,
+    onSave: (Boolean) -> Unit,
+    onDiscard: () -> Unit,
+) {
+    var straighten by remember { mutableStateOf(straightenDefault) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (count == 1) "Agregar 1 página" else "Agregar $count páginas") },
+        text = {
+            Column {
+                Text("Se agregarán al final de \"$target\".")
+                StraightenRow(straighten) { straighten = it }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(straighten) }) { Text("Agregar") } },
+        dismissButton = { TextButton(onClick = onDiscard) { Text("Cancelar") } },
     )
 }

@@ -38,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -167,7 +168,7 @@ private val nightFilter = ColorFilter.colorMatrix(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PdfViewerScreen(item: DocItem, onBack: () -> Unit) {
+fun PdfViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var doc by remember { mutableStateOf<PdfDoc?>(null) }
@@ -175,6 +176,8 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit) {
     var night by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var goTo by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     val listState = rememberLazyListState()
     val hScroll = rememberScrollState()
@@ -213,6 +216,21 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "Más opciones")
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (scanActions != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Agregar páginas") },
+                                    onClick = { menu = false; scanActions.onAddPages() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Renombrar") },
+                                    onClick = { menu = false; renaming = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Eliminar", color = MaterialTheme.colorScheme.error) },
+                                    onClick = { menu = false; deleting = true },
+                                )
+                                HorizontalDivider()
+                            }
                             DropdownMenuItem(
                                 text = { Text("Modo noche") },
                                 trailingIcon = { Checkbox(checked = night, onCheckedChange = null) },
@@ -323,6 +341,40 @@ fun PdfViewerScreen(item: DocItem, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (renaming && scanActions != null) {
+        var name by remember { mutableStateOf(item.name.removeSuffix(".pdf")) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Renombrar") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nombre del documento") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { renaming = false; scanActions.onRename(name) }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancelar") } },
+        )
+    }
+
+    if (deleting && scanActions != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Eliminar escaneo") },
+            text = { Text("¿Eliminar \"${item.name}\"? No se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = { deleting = false; scanActions.onDelete() }) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancelar") } },
+        )
     }
 
     if (goTo) {
