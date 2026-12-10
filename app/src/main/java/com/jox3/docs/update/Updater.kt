@@ -27,7 +27,7 @@ data class UpdateInfo(
  * la descarga y la instala encima de la actual (misma firma = sin desinstalar).
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/JOX36/jox3-docs/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/JOX36/JOX3-Docs/releases/latest"
 
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
         try {
