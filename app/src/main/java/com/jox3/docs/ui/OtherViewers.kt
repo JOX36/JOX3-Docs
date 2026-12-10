@@ -66,10 +66,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 
+/** Opciones extra cuando el documento es uno de "Mis escaneos". */
+class ScanActions(
+    val onAddPages: () -> Unit,
+    val onRename: (String) -> Unit,
+    val onDelete: () -> Unit,
+)
+
 @Composable
-fun ViewerScreen(item: DocItem, onBack: () -> Unit) {
+fun ViewerScreen(item: DocItem, onBack: () -> Unit, scanActions: ScanActions? = null) {
     when (item.type) {
-        DocType.PDF -> PdfViewerScreen(item, onBack)
+        DocType.PDF -> PdfViewerScreen(item, onBack, scanActions)
         DocType.IMAGE -> ImageViewerScreen(item, onBack)
         DocType.TEXT -> TextViewerScreen(item, onBack)
         DocType.EXCEL -> OfficeViewerScreen(item, OfficeKind.SHEET, onBack)

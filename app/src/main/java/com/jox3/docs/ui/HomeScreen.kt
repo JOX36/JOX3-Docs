@@ -78,6 +78,7 @@ fun HomeScreen(
     onPick: () -> Unit,
     onScan: () -> Unit,
     onAbout: () -> Unit,
+    isScan: (DocItem) -> Boolean,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -189,14 +190,21 @@ fun HomeScreen(
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(list, key = { it.uri }) { item ->
+                        val scanFile = isScans || isScan(item)
                         DocRow(
                             item = item,
-                            isScan = isScans,
+                            isScan = scanFile,
                             onClick = { onOpen(item) },
                             onShare = { shareDoc(ctx, item) },
                             onRename = { renaming = item },
+                            onRemoveRecent = if (isScans) null else {
+                                {
+                                    repo.removeRecent(item.uri)
+                                    localRefresh++
+                                }
+                            },
                             onRemove = {
-                                if (isScans) {
+                                if (scanFile) {
                                     deleting = item
                                 } else {
                                     repo.removeRecent(item.uri)
@@ -309,6 +317,7 @@ private fun DocRow(
     onClick: () -> Unit,
     onShare: () -> Unit,
     onRename: () -> Unit,
+    onRemoveRecent: (() -> Unit)?,
     onRemove: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -333,8 +342,19 @@ private fun DocRow(
                     if (isScan) {
                         DropdownMenuItem(text = { Text("Renombrar") }, onClick = { menu = false; onRename() })
                     }
+                    if (isScan && onRemoveRecent != null) {
+                        DropdownMenuItem(
+                            text = { Text("Quitar de recientes") },
+                            onClick = { menu = false; onRemoveRecent() },
+                        )
+                    }
                     DropdownMenuItem(
-                        text = { Text(if (isScan) "Eliminar" else "Quitar de recientes") },
+                        text = {
+                            Text(
+                                if (isScan) "Eliminar" else "Quitar de recientes",
+                                color = if (isScan) MaterialTheme.colorScheme.error else Color.Unspecified,
+                            )
+                        },
                         onClick = { menu = false; onRemove() },
                     )
                 }
