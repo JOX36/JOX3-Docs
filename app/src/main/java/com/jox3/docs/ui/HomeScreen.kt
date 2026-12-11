@@ -65,6 +65,18 @@ import com.jox3.docs.data.DocType
 import com.jox3.docs.data.formatDate
 import com.jox3.docs.data.formatSize
 import com.jox3.docs.data.shareDoc
+import com.jox3.docs.data.shareDocs
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.mutableStateListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,9 +108,54 @@ fun HomeScreen(
         scans = withContext(Dispatchers.IO) { repo.scans() }
     }
 
+    val isScans = tab == 1
+    val list = (if (isScans) scans else recents).filter {
+        query.isBlank() || it.name.contains(query.trim(), ignoreCase = true)
+    }
+
+    // ---- Selección múltiple ----
+    val selected = remember { mutableStateListOf<String>() }
+    val selecting = selected.isNotEmpty()
+    var confirmDeleteMany by remember { mutableStateOf(false) }
+    LaunchedEffect(tab) { selected.clear() }
+    // Si un archivo deja de existir en la lista, sale de la selección
+    LaunchedEffect(list) { selected.retainAll(list.map { it.uri }.toSet()) }
+    BackHandler(enabled = selecting) { selected.clear() }
+    fun toggle(item: DocItem) {
+        if (item.uri in selected) selected.remove(item.uri) else selected.add(item.uri)
+    }
+    val selectedItems = list.filter { it.uri in selected }
+
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selecting) {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { selected.clear() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancelar selección")
+                        }
+                    },
+                    title = { Text("${selected.size} seleccionado" + if (selected.size == 1) "" else "s") },
+                    actions = {
+                        TextButton(onClick = {
+                            if (selected.size == list.size) {
+                                selected.clear()
+                            } else {
+                                selected.clear(); selected.addAll(list.map { it.uri })
+                            }
+                        }) { Text(if (selected.size == list.size) "Ninguno" else "Todos") }
+                        IconButton(onClick = { shareDocs(ctx, selectedItems) }) {
+                            Icon(Icons.Filled.Share, contentDescription = "Compartir seleccionados")
+                        }
+                        IconButton(onClick = { confirmDeleteMany = true }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Eliminar o quitar seleccionados")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    ),
+                )
+            } else TopAppBar(
                 title = {
                     Column {
                         Text("JOX3 Docs", fontWeight = FontWeight.Bold)
@@ -110,6 +167,11 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        list.firstOrNull()?.let { selected.add(it.uri) }
+                    }, enabled = list.isNotEmpty()) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = "Seleccionar varios")
+                    }
                     IconButton(onClick = onAbout) {
                         Icon(Icons.Outlined.Info, contentDescription = "Acerca de")
                     }
@@ -117,7 +179,7 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (!selecting) ExtendedFloatingActionButton(
                 onClick = onScan,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("Escanear") },
@@ -187,11 +249,6 @@ fun HomeScreen(
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Mis archivos (${scans.size})") })
             }
 
-            val isScans = tab == 1
-            val list = (if (isScans) scans else recents).filter {
-                query.isBlank() || it.name.contains(query.trim(), ignoreCase = true)
-            }
-
             if (list.isEmpty()) {
                 EmptyState(
                     if (query.isNotBlank()) "No hay resultados para \"$query\""
@@ -205,7 +262,10 @@ fun HomeScreen(
                         DocRow(
                             item = item,
                             isScan = scanFile,
-                            onClick = { onOpen(item) },
+                            selecting = selecting,
+                            checked = item.uri in selected,
+                            onLongClick = { toggle(item) },
+                            onClick = { if (selecting) toggle(item) else onOpen(item) },
                             onShare = { shareDoc(ctx, item) },
                             onRename = { renaming = item },
                             onRemoveRecent = if (isScans) null else {
@@ -227,6 +287,35 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (confirmDeleteMany) {
+        val files = selectedItems.filter { isScans || isScan(it) }
+        val others = selectedItems.size - files.size
+        AlertDialog(
+            onDismissRequest = { confirmDeleteMany = false },
+            title = { Text("¿Eliminar ${selectedItems.size}?") },
+            text = {
+                Text(
+                    buildString {
+                        if (files.isNotEmpty()) append("Se eliminarán ${files.size} de Mis archivos (no se puede deshacer).")
+                        if (others > 0) {
+                            if (isNotEmpty()) append("\n")
+                            append("Se quitarán $others de Recientes (el archivo original no se borra).")
+                        }
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    selectedItems.forEach { if (isScans || isScan(it)) repo.deleteScan(it) else repo.removeRecent(it.uri) }
+                    selected.clear()
+                    confirmDeleteMany = false
+                    localRefresh++
+                }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteMany = false }) { Text("Cancelar") } },
+        )
     }
 
     renaming?.let { item ->
@@ -321,10 +410,14 @@ fun TypeBadge(type: DocType) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DocRow(
     item: DocItem,
     isScan: Boolean,
+    selecting: Boolean,
+    checked: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit,
     onShare: () -> Unit,
     onRename: () -> Unit,
@@ -333,8 +426,21 @@ private fun DocRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { TypeBadge(item.type) },
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        colors = if (checked) {
+            ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            ListItemDefaults.colors()
+        },
+        leadingContent = {
+            if (selecting) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Checkbox(checked = checked, onCheckedChange = { onClick() })
+                }
+            } else {
+                TypeBadge(item.type)
+            }
+        },
         headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Text(
@@ -344,7 +450,7 @@ private fun DocRow(
             )
         },
         trailingContent = {
-            Box {
+            if (!selecting) Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Opciones")
                 }

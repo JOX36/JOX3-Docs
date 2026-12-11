@@ -35,6 +35,34 @@ fun shareDoc(ctx: Context, item: DocItem) {
     }
 }
 
+/** Comparte varios archivos a la vez (WhatsApp, Gmail, Drive…). */
+fun shareDocs(ctx: Context, items: List<DocItem>) {
+    if (items.isEmpty()) return
+    if (items.size == 1) {
+        shareDoc(ctx, items[0]); return
+    }
+    try {
+        val uris = ArrayList(items.map { shareableUri(ctx, it) })
+        val mimes = items.map { it.mime.ifBlank { "*/*" } }.distinct()
+        val type = when {
+            mimes.size == 1 -> mimes[0]
+            mimes.all { it.startsWith("image/") } -> "image/*"
+            else -> "*/*"
+        }
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            this.type = type
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            val clip = ClipData.newRawUri(items[0].name, uris[0])
+            for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(send, "Compartir ${items.size} archivos"))
+    } catch (e: Exception) {
+        Toast.makeText(ctx, "No se pudo compartir: ${e.message}", Toast.LENGTH_LONG).show()
+    }
+}
+
 fun openWithOtherApp(ctx: Context, item: DocItem) {
     try {
         val uri = shareableUri(ctx, item)
