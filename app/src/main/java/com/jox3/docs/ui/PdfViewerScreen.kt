@@ -256,6 +256,10 @@ fun PdfViewerScreen(
                                     onClick = { menu = false; scanActions.onAddPages() },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Agregar páginas HD") },
+                                    onClick = { menu = false; scanActions.onAddPagesHd() },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Renombrar") },
                                     onClick = { menu = false; renaming = true },
                                 )

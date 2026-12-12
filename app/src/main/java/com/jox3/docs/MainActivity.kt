@@ -56,6 +56,7 @@ import com.jox3.docs.data.DocItem
 import com.jox3.docs.data.DocRepository
 import com.jox3.docs.ui.HomeScreen
 import com.jox3.docs.ui.ScanActions
+import com.jox3.docs.ui.HdScanScreen
 import com.jox3.docs.ui.ReviewScanScreen
 import com.jox3.docs.ui.ScanChoice
 import com.jox3.docs.ui.Tool
@@ -76,6 +77,7 @@ sealed interface Screen {
     data object Home : Screen
     data class Viewer(val item: DocItem) : Screen
     data class Tools(val preset: DocItem? = null, val tool: Tool? = null) : Screen
+    data class HdScan(val appendTo: DocItem? = null) : Screen
 }
 
 /** "Guardar como…" del sistema, con nombre y tipo de archivo. */
@@ -278,6 +280,7 @@ class MainActivity : ComponentActivity() {
                     onOpen = { open(it) },
                     onPick = { pickLauncher.launch(arrayOf("*/*")) },
                     onScan = { startScan() },
+                    onScanHd = { screen = Screen.HdScan() },
                     isScan = { repo.isScan(it) },
                     onAbout = { about = true },
                     onTools = { screen = Screen.Tools() },
@@ -289,6 +292,7 @@ class MainActivity : ComponentActivity() {
                     val actions = if (repo.isScan(item)) {
                         ScanActions(
                             onAddPages = { startScan(appendTo = item) },
+                            onAddPagesHd = { screen = Screen.HdScan(appendTo = item) },
                             onRename = { renameScan(item, it) },
                             onDelete = { deleteScan(item) },
                         )
@@ -306,6 +310,17 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     }
+                }
+
+                is Screen.HdScan -> {
+                    val back = { screen = s.appendTo?.let { Screen.Viewer(it) } ?: Screen.Home }
+                    HdScanScreen(
+                        onDone = { uris ->
+                            back()
+                            if (uris.isNotEmpty()) pendingScan = PendingScan(uris, s.appendTo)
+                        },
+                        onCancel = { back() },
+                    )
                 }
 
                 is Screen.Tools -> {

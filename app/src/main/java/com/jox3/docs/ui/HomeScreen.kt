@@ -89,6 +89,7 @@ fun HomeScreen(
     onOpen: (DocItem) -> Unit,
     onPick: () -> Unit,
     onScan: () -> Unit,
+    onScanHd: () -> Unit,
     onAbout: () -> Unit,
     onTools: () -> Unit,
     isScan: (DocItem) -> Boolean,
@@ -194,7 +195,30 @@ fun HomeScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ActionCard(
+                    title = "Escanear",
+                    subtitle = "Rápido y automático",
+                    container = MaterialTheme.colorScheme.secondaryContainer,
+                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                    onClick = onScan,
+                )
+                ActionCard(
+                    title = "Escanear HD",
+                    subtitle = "Máxima calidad de tu cámara",
+                    container = MaterialTheme.colorScheme.secondaryContainer,
+                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f),
+                    onClick = onScanHd,
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ActionCard(
@@ -206,24 +230,14 @@ fun HomeScreen(
                     onClick = onPick,
                 )
                 ActionCard(
-                    title = "Escanear",
-                    subtitle = "Documentos a PDF",
-                    container = MaterialTheme.colorScheme.secondaryContainer,
-                    content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    title = "Herramientas",
+                    subtitle = "Unir, comprimir, clave…",
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    content = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
-                    onClick = onScan,
+                    onClick = onTools,
                 )
             }
-            ActionCard(
-                title = "Herramientas PDF",
-                subtitle = "Unir, dividir, organizar, comprimir, contraseña, fotos a PDF",
-                container = MaterialTheme.colorScheme.surfaceVariant,
-                content = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                onClick = onTools,
-            )
 
             OutlinedTextField(
                 value = query,
@@ -374,7 +388,7 @@ private fun ActionCard(
         shape = RoundedCornerShape(20.dp),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
             Spacer(Modifier.height(4.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
