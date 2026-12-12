@@ -433,11 +433,11 @@ fun PdfViewerScreen(
             onDismissRequest = { renaming = false },
             title = { Text("Renombrar") },
             text = {
-                OutlinedTextField(
+                NameTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nombre del documento") },
-                    singleLine = true,
+                    label = "Nombre del documento",
+                    autoFocus = true,
                 )
             },
             confirmButton = {

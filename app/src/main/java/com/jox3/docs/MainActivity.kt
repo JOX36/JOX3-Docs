@@ -56,6 +56,8 @@ import com.jox3.docs.data.DocItem
 import com.jox3.docs.data.DocRepository
 import com.jox3.docs.ui.HomeScreen
 import com.jox3.docs.ui.ScanActions
+import com.jox3.docs.ui.ReviewScanScreen
+import com.jox3.docs.ui.ScanChoice
 import com.jox3.docs.ui.Tool
 import com.jox3.docs.ui.ToolsScreen
 import com.jox3.docs.ui.ViewerExtras
@@ -196,19 +198,23 @@ class MainActivity : ComponentActivity() {
         refreshTick++
     }
 
-    private fun saveScan(p: PendingScan, name: String, straighten: Boolean) {
+    private fun saveScan(p: PendingScan, choice: ScanChoice) {
         pendingScan = null
+        val name = choice.name
+        val straighten = choice.straighten
         repo.straightenByDefault = straighten
+        repo.lastFilter = choice.filter
+        repo.lastQuality = choice.quality
         lifecycleScope.launch {
             loading = true
             try {
                 val target = p.appendTo
                 val item = if (target != null) {
-                    repo.appendToScan(target, p.images, straighten) { progressText = it }
+                    repo.appendToScan(target, p.images, straighten, choice.filter, choice.quality) { progressText = it }
                         .also { toast(this@MainActivity, "Páginas agregadas") }
                 } else {
-                    repo.itemForFile(repo.createScan(name, p.images, straighten) { progressText = it })
-                        .also { toast(this@MainActivity, "Guardado en Mis escaneos") }
+                    repo.itemForFile(repo.createScan(name, p.images, straighten, choice.filter, choice.quality) { progressText = it })
+                        .also { toast(this@MainActivity, "Guardado en Mis archivos") }
                 }
                 refreshTick++
                 open(item)
@@ -341,23 +347,13 @@ class MainActivity : ComponentActivity() {
         }
 
         pendingScan?.let { p ->
-            if (p.appendTo != null) {
-                AppendScanDialog(
-                    count = p.images.size,
-                    target = p.appendTo.name,
-                    straightenDefault = repo.straightenByDefault,
-                    onSave = { straighten -> saveScan(p, "", straighten) },
-                    onDiscard = { pendingScan = null },
-                )
-            } else {
-                SaveScanDialog(
-                    count = p.images.size,
-                    defaultName = repo.defaultScanName(),
-                    straightenDefault = repo.straightenByDefault,
-                    onSave = { name, straighten -> saveScan(p, name, straighten) },
-                    onDiscard = { pendingScan = null },
-                )
-            }
+            ReviewScanScreen(
+                repo = repo,
+                images = p.images,
+                appendTo = p.appendTo?.name,
+                onSave = { choice -> saveScan(p, choice) },
+                onDiscard = { pendingScan = null },
+            )
         }
 
         update?.let { UpdateDialog(it, onDismiss = { update = null }) }
@@ -447,91 +443,5 @@ private fun AboutDialog(onDismiss: () -> Unit, onFound: (UpdateInfo) -> Unit) {
             }) { Text("Buscar actualizaciones") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
-    )
-}
-
-@Composable
-private fun StraightenRow(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Enderezar texto", fontWeight = FontWeight.SemiBold)
-            Text(
-                "Corrige hojas o tiquetes torcidos o curvados",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun SaveScanDialog(
-    count: Int,
-    defaultName: String,
-    straightenDefault: Boolean,
-    onSave: (String, Boolean) -> Unit,
-    onDiscard: () -> Unit,
-) {
-    var name by remember { mutableStateOf(defaultName) }
-    var straighten by remember { mutableStateOf(straightenDefault) }
-    var confirmDiscard by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text(if (count == 1) "Guardar escaneo (1 página)" else "Guardar escaneo ($count páginas)") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nombre del documento") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                StraightenRow(straighten) { straighten = it }
-                if (confirmDiscard) {
-                    Text(
-                        "¿Seguro? Se perderá lo escaneado. Toca Descartar otra vez.",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(name, straighten) }) { Text("Guardar") }
-        },
-        dismissButton = {
-            TextButton(onClick = { if (confirmDiscard) onDiscard() else confirmDiscard = true }) {
-                Text("Descartar")
-            }
-        },
-    )
-}
-
-@Composable
-private fun AppendScanDialog(
-    count: Int,
-    target: String,
-    straightenDefault: Boolean,
-    onSave: (Boolean) -> Unit,
-    onDiscard: () -> Unit,
-) {
-    var straighten by remember { mutableStateOf(straightenDefault) }
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text(if (count == 1) "Agregar 1 página" else "Agregar $count páginas") },
-        text = {
-            Column {
-                Text("Se agregarán al final de \"$target\".")
-                StraightenRow(straighten) { straighten = it }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(straighten) }) { Text("Agregar") } },
-        dismissButton = { TextButton(onClick = onDiscard) { Text("Cancelar") } },
     )
 }

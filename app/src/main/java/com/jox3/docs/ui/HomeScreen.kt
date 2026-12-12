@@ -324,7 +324,7 @@ fun HomeScreen(
             onDismissRequest = { renaming = null },
             title = { Text("Renombrar") },
             text = {
-                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
+                NameTextField(value = text, onValueChange = { text = it }, label = "Nombre", autoFocus = true)
             },
             confirmButton = {
                 TextButton(onClick = {

@@ -12,8 +12,17 @@ object JpegPdfWriter {
 
     class Page(val jpeg: ByteArray, val width: Int, val height: Int)
 
-    /** Resolución con la que se calcula el tamaño de la hoja. */
+    /** Resolución mínima con la que se calcula el tamaño de la hoja. */
     const val DPI = 200
+
+    /**
+     * Tamaño de la hoja en puntos. Las fotos muy grandes (alta calidad) no se
+     * convierten en hojas gigantes: se limitan al ancho de una hoja A4.
+     */
+    fun pageSizePt(width: Int, height: Int): Pair<Float, Float> {
+        val dpi = maxOf(DPI.toFloat(), width / 8.27f)
+        return width * 72f / dpi to height * 72f / dpi
+    }
 
     fun write(pages: List<Page>, out: File) {
         require(pages.isNotEmpty())
@@ -37,8 +46,9 @@ object JpegPdfWriter {
 
             pages.forEachIndexed { i, p ->
                 val base = 3 + i * 3
-                val wPt = fmt(p.width * 72.0 / DPI)
-                val hPt = fmt(p.height * 72.0 / DPI)
+                val (wF, hF) = pageSizePt(p.width, p.height)
+                val wPt = fmt(wF.toDouble())
+                val hPt = fmt(hF.toDouble())
                 obj(base) {
                     os.text(
                         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $wPt $hPt] " +
