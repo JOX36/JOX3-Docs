@@ -198,8 +198,7 @@ object PdfTools {
         PDDocument.load(file, memory(ctx)).use { doc ->
             if (doc.isEncrypted) doc.isAllSecurityToBeRemoved = true
             for (p in pages) {
-                val w = p.width * 72f / JpegPdfWriter.DPI
-                val h = p.height * 72f / JpegPdfWriter.DPI
+                val (w, h) = JpegPdfWriter.pageSizePt(p.width, p.height)
                 val page = PDPage(PDRectangle(w, h))
                 doc.addPage(page)
                 val img = JPEGFactory.createFromByteArray(doc, p.jpeg)

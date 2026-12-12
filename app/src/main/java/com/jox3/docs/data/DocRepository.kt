@@ -101,16 +101,43 @@ class DocRepository(private val ctx: Context) {
         get() = prefs.getBoolean("straighten", true)
         set(v) = prefs.edit().putBoolean("straighten", v).apply()
 
+    var lastFilter: ScanFilter
+        get() = runCatching { ScanFilter.valueOf(prefs.getString("filter", null) ?: "") }.getOrDefault(ScanFilter.ENHANCED)
+        set(v) = prefs.edit().putString("filter", v.name).apply()
+
+    var lastQuality: ScanQuality
+        get() = runCatching { ScanQuality.valueOf(prefs.getString("quality", null) ?: "") }.getOrDefault(ScanQuality.HIGH)
+        set(v) = prefs.edit().putString("quality", v.name).apply()
+
+    /** Vista previa de una página con el filtro elegido (tamaño reducido). */
+    suspend fun preview(uri: Uri, straighten: Boolean, filter: ScanFilter, maxSide: Int): android.graphics.Bitmap? =
+        withContext(Dispatchers.Default) {
+            try {
+                var bmp = decodeScaled(uri, maxSide) ?: return@withContext null
+                if (straighten) {
+                    val f = ScanProcessor.straighten(bmp)
+                    if (f !== bmp) { bmp.recycle(); bmp = f }
+                }
+                val out = ScanFilters.apply(bmp, filter)
+                if (out !== bmp) bmp.recycle()
+                out
+            } catch (e: Throwable) {
+                null
+            }
+        }
+
     /** Crea un PDF nuevo con las fotos del escáner. */
     suspend fun createScan(
         name: String,
         images: List<Uri>,
         straighten: Boolean,
+        filter: ScanFilter,
+        quality: ScanQuality,
         onProgress: (String) -> Unit,
     ): File = withContext(Dispatchers.Default) {
         val pages = images.mapIndexed { i, uri ->
             onProgress("Procesando página ${i + 1} de ${images.size}…")
-            preparePage(uri, straighten)
+            preparePage(uri, straighten, filter, quality)
         }
         val out = uniqueFile(scansDir, cleanFileName(name).ifEmpty { defaultScanName() } + ".pdf")
         JpegPdfWriter.write(pages, out)
@@ -122,12 +149,14 @@ class DocRepository(private val ctx: Context) {
         item: DocItem,
         images: List<Uri>,
         straighten: Boolean,
+        filter: ScanFilter,
+        quality: ScanQuality,
         onProgress: (String) -> Unit,
     ): DocItem = withContext(Dispatchers.Default) {
         val file = File(Uri.parse(item.uri).path ?: throw IOException("Archivo no válido"))
         val added = images.mapIndexed { i, uri ->
             onProgress("Procesando página nueva ${i + 1} de ${images.size}…")
-            preparePage(uri, straighten)
+            preparePage(uri, straighten, filter, quality)
         }
         onProgress("Guardando…")
         val tmp = File(file.parentFile, ".tmp-${System.currentTimeMillis()}.pdf")
@@ -154,7 +183,7 @@ class DocRepository(private val ctx: Context) {
     ): File = withContext(Dispatchers.Default) {
         val pages = images.mapIndexed { i, uri ->
             onProgress("Agregando imagen ${i + 1} de ${images.size}…")
-            preparePage(uri, false)
+            preparePage(uri, false, ScanFilter.ORIGINAL, ScanQuality.HIGH)
         }
         val out = uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Imágenes" } + ".pdf")
         JpegPdfWriter.write(pages, out)
@@ -165,8 +194,8 @@ class DocRepository(private val ctx: Context) {
     fun newOutputFile(name: String): File =
         uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Documento" } + ".pdf")
 
-    private fun preparePage(uri: Uri, straighten: Boolean): JpegPdfWriter.Page {
-        var bmp = decodeScaled(uri, 2600) ?: throw IOException("No se pudo leer una página")
+    private fun preparePage(uri: Uri, straighten: Boolean, filter: ScanFilter, quality: ScanQuality): JpegPdfWriter.Page {
+        var bmp = decodeScaled(uri, quality.maxSide) ?: throw IOException("No se pudo leer una página")
         if (straighten) {
             val fixed = try {
                 ScanProcessor.straighten(bmp)
@@ -177,8 +206,18 @@ class DocRepository(private val ctx: Context) {
                 bmp.recycle(); bmp = fixed
             }
         }
+        if (filter != ScanFilter.ORIGINAL) {
+            val filtered = try {
+                ScanFilters.apply(bmp, filter)
+            } catch (e: OutOfMemoryError) {
+                bmp
+            }
+            if (filtered !== bmp) {
+                bmp.recycle(); bmp = filtered
+            }
+        }
         val bytes = java.io.ByteArrayOutputStream()
-        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, bytes)
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality.jpeg, bytes)
         val page = JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height)
         bmp.recycle()
         return page

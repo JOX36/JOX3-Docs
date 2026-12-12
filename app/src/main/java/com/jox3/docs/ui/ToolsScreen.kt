@@ -447,13 +447,7 @@ private fun FileHeader(f: PickedFile, onChange: () -> Unit) {
 
 @Composable
 private fun NameField(name: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = name,
-        onValueChange = onChange,
-        label = { Text("Nombre del nuevo PDF") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    NameTextField(value = name, onValueChange = onChange, label = "Nombre del nuevo PDF")
 }
 
 // ---------- Unir / Fotos a PDF ----------
