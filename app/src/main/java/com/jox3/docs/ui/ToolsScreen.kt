@@ -153,6 +153,7 @@ fun ToolsScreen(
     onBack: () -> Unit,
     onResult: (DocItem) -> Unit,
     onEdit: (Uri, Boolean) -> Unit = { _, _ -> },
+    onToWord: (Uri) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -185,6 +186,9 @@ fun ToolsScreen(
     var editForm by remember { mutableStateOf(false) }
     val pickForEdit = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onEdit(uri, editForm)
+    }
+    val pickForWord = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onToWord(uri)
     }
 
     fun choose(t: Tool) {
@@ -258,6 +262,14 @@ fun ToolsScreen(
                             leadingContent = { Badge("☑", 0xFF455A64) },
                             headlineContent = { Text("Llenar formulario", fontWeight = FontWeight.SemiBold) },
                             supportingContent = { Text("Completa los campos de un PDF con formulario") },
+                        )
+                    }
+                    item {
+                        ListItem(
+                            modifier = Modifier.clickable { pickForWord.launch(arrayOf("application/pdf")) },
+                            leadingContent = { Badge("W", 0xFF1E88E5) },
+                            headlineContent = { Text("PDF a Word", fontWeight = FontWeight.SemiBold) },
+                            supportingContent = { Text("Convierte un PDF (o un escaneo) en un Word editable") },
                         )
                     }
                     itemsIndexed(Tool.entries.toList()) { _, item ->

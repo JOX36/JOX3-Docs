@@ -382,6 +382,10 @@ fun PdfViewerScreen(
                                     onClick = { menu = false; extras.onShowText() },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Convertir a Word") },
+                                    onClick = { menu = false; extras.onToWord() },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Hacer buscable (OCR)") },
                                     onClick = { menu = false; extras.onMakeSearchable() },
                                 )

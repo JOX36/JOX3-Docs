@@ -166,6 +166,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun toWord(item: DocItem) {
+        lifecycleScope.launch {
+            loading = true
+            try {
+                val f = repo.pdfToWord(item) { progressText = it }
+                refreshTick++
+                toast(this@MainActivity, "Word creado en Mis archivos")
+                open(repo.itemForFile(f))
+            } catch (e: com.jox3.docs.data.PasswordNeededException) {
+                toast(this@MainActivity, "Este PDF tiene contraseña. Primero usa \"Quitar contraseña\".")
+            } catch (e: Throwable) {
+                toast(this@MainActivity, "No se pudo convertir: ${e.message}")
+            } finally {
+                loading = false
+                progressText = null
+            }
+        }
+    }
+
     private fun exportCopy(item: DocItem) {
         exportItem = item
         exportLauncher.launch(item.name to item.mime)
@@ -345,6 +364,7 @@ class MainActivity : ComponentActivity() {
                                 onMakeSearchable = { makeSearchable(item) },
                                 onEdit = { screen = Screen.Editor(item) },
                                 onForm = { screen = Screen.Form(item) },
+                                onToWord = { toWord(item) },
                             ),
                         )
                     }
@@ -402,6 +422,16 @@ class MainActivity : ComponentActivity() {
                                 refreshTick++
                                 toast(this@MainActivity, "Guardado en Mis archivos")
                                 open(result)
+                            },
+                            onToWord = { uri ->
+                                lifecycleScope.launch {
+                                    try {
+                                        val item = repo.import(uri)
+                                        toWord(item)
+                                    } catch (e: Exception) {
+                                        toast(this@MainActivity, "No se pudo abrir: ${e.message}")
+                                    }
+                                }
                             },
                             onEdit = { uri, form ->
                                 lifecycleScope.launch {

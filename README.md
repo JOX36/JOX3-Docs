@@ -14,13 +14,10 @@ App Android para abrir documentos y escanear, sin publicidad.
 - Abrir PDF con contraseña y guardar copia en el celular.
 - Leer texto (OCR): PDF escaneados buscables, copiar texto de PDF e imágenes, nombre sugerido, búsqueda por contenido.
 - Editar PDF: texto, resaltar, dibujar, corrector, cambiar texto, firmas guardadas, imágenes/sellos y llenar formularios.
+- PDF a Word (.docx) editable, con OCR para escaneos.
 - Recientes y búsqueda por nombre.
 - "Abrir con" y "Compartir con" desde WhatsApp, Gmail, Descargas, etc.
 - Actualización automática desde los releases (se instala encima, sin desinstalar).
-
-## Próximas etapas
-
-5. Conversión Word ↔ PDF y OCR.
 
 ## Firma y versiones
 
