@@ -82,6 +82,7 @@ class ViewerExtras(
     val onMakeSearchable: () -> Unit,
     val onEdit: () -> Unit,
     val onForm: () -> Unit,
+    val onToWord: () -> Unit,
 )
 
 @Composable

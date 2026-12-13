@@ -77,7 +77,7 @@ class DocRepository(private val ctx: Context) {
     // ---------- Escaneos ----------
 
     fun scans(): List<DocItem> =
-        (scansDir.listFiles { f -> f.isFile && f.extension.equals("pdf", true) } ?: emptyArray())
+        (scansDir.listFiles { f -> f.isFile && (f.extension.equals("pdf", true) || f.extension.equals("docx", true)) } ?: emptyArray())
             .sortedByDescending { it.lastModified() }
             .map { itemForFile(it) }
 
@@ -196,8 +196,33 @@ class DocRepository(private val ctx: Context) {
     }
 
     /** Archivo nuevo (sin repetir nombre) dentro de "Mis archivos". */
-    fun newOutputFile(name: String): File =
-        uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Documento" } + ".pdf")
+    fun newOutputFile(name: String, ext: String = "pdf"): File =
+        uniqueFile(scansDir, cleanFileName(name).removeSuffix(".$ext").ifEmpty { "Documento" } + ".$ext")
+
+    /** Convierte un PDF en un Word editable (usa OCR si el PDF es solo imagen). */
+    suspend fun pdfToWord(item: DocItem, onProgress: (String) -> Unit): File = withContext(Dispatchers.Default) {
+        val uri = Uri.parse(item.uri)
+        onProgress("Leyendo el texto…")
+        var pages = try {
+            PdfTools.extractText(ctx, uri, item.name)
+        } catch (e: PasswordNeededException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (pages.joinToString("").trim().length < 20) {
+            pages = renderPdfPages(uri, onProgress) { bmp, i, total ->
+                onProgress("Leyendo página ${i + 1} de $total (OCR)…")
+                Ocr.plainText(Ocr.lines(bmp))
+            }
+        }
+        if (pages.joinToString("").isBlank()) throw IllegalStateException("No se encontró texto en el documento")
+        onProgress("Creando el documento de Word…")
+        val base = item.name.substringBeforeLast('.')
+        val out = newOutputFile(base, "docx")
+        DocxWriter.write(pages, "", out)
+        out
+    }
 
     // ---------- Firmas y sellos ----------
 
@@ -451,7 +476,8 @@ class DocRepository(private val ctx: Context) {
         val f = File(Uri.parse(item.uri).path ?: return null)
         var clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()
         if (clean.isEmpty()) return null
-        if (!clean.endsWith(".pdf", true)) clean += ".pdf"
+        val ext = "." + f.extension.ifEmpty { "pdf" }
+        if (!clean.endsWith(ext, true)) clean += ext
         val target = File(f.parentFile, clean)
         if (target.exists() && target != f) return null
         if (!f.renameTo(target)) return null
