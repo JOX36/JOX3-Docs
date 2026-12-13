@@ -78,6 +78,8 @@ sealed interface Screen {
     data class Viewer(val item: DocItem) : Screen
     data class Tools(val preset: DocItem? = null, val tool: Tool? = null) : Screen
     data class HdScan(val appendTo: DocItem? = null) : Screen
+    data class Editor(val item: DocItem) : Screen
+    data class Form(val item: DocItem) : Screen
 }
 
 /** "Guardar como…" del sistema, con nombre y tipo de archivo. */
@@ -341,9 +343,38 @@ class MainActivity : ComponentActivity() {
                                 onTool = { tool -> screen = Screen.Tools(item, tool) },
                                 onShowText = { showText(item) },
                                 onMakeSearchable = { makeSearchable(item) },
+                                onEdit = { screen = Screen.Editor(item) },
+                                onForm = { screen = Screen.Form(item) },
                             ),
                         )
                     }
+                }
+
+                is Screen.Editor -> key(s.item) {
+                    com.jox3.docs.ui.EditorScreen(
+                        repo = repo,
+                        item = s.item,
+                        onClose = { screen = Screen.Viewer(s.item) },
+                        onSaved = { result ->
+                            refreshTick++
+                            toast(this@MainActivity, "Guardado en Mis archivos")
+                            open(result)
+                        },
+                        onForm = { screen = Screen.Form(s.item) },
+                    )
+                }
+
+                is Screen.Form -> key(s.item) {
+                    com.jox3.docs.ui.FormScreen(
+                        repo = repo,
+                        item = s.item,
+                        onClose = { screen = Screen.Viewer(s.item) },
+                        onSaved = { result ->
+                            refreshTick++
+                            toast(this@MainActivity, "Formulario guardado en Mis archivos")
+                            open(result)
+                        },
+                    )
                 }
 
                 is Screen.HdScan -> {
@@ -371,6 +402,17 @@ class MainActivity : ComponentActivity() {
                                 refreshTick++
                                 toast(this@MainActivity, "Guardado en Mis archivos")
                                 open(result)
+                            },
+                            onEdit = { uri, form ->
+                                lifecycleScope.launch {
+                                    try {
+                                        val item = repo.import(uri)
+                                        repo.addRecent(item)
+                                        screen = if (form) Screen.Form(item) else Screen.Editor(item)
+                                    } catch (e: Exception) {
+                                        toast(this@MainActivity, "No se pudo abrir: ${e.message}")
+                                    }
+                                }
                             },
                         )
                     }

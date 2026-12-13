@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.focus.FocusRequester
@@ -316,6 +317,11 @@ fun PdfViewerScreen(
                     }
                 },
                 actions = {
+                    if (extras != null) {
+                        IconButton(onClick = extras.onEdit, enabled = doc != null) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar / firmar")
+                        }
+                    }
                     IconButton(onClick = { searching = true }, enabled = doc != null) {
                         Icon(Icons.Filled.Search, contentDescription = "Buscar en el PDF")
                     }
@@ -363,6 +369,14 @@ fun PdfViewerScreen(
                             )
                             if (extras != null) {
                                 HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Editar o firmar") },
+                                    onClick = { menu = false; extras.onEdit() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Llenar formulario") },
+                                    onClick = { menu = false; extras.onForm() },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Ver y copiar texto") },
                                     onClick = { menu = false; extras.onShowText() },
