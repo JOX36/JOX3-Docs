@@ -57,6 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jox3.docs.data.DocRepository
+import com.jox3.docs.data.Ocr
+import androidx.compose.material3.AssistChip
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.jox3.docs.data.ScanFilter
 import com.jox3.docs.data.ScanQuality
 
@@ -66,6 +70,7 @@ class ScanChoice(
     val straighten: Boolean,
     val filter: ScanFilter,
     val quality: ScanQuality,
+    val ocr: Boolean,
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -81,6 +86,18 @@ fun ReviewScanScreen(
     var straighten by remember { mutableStateOf(repo.straightenByDefault) }
     var filter by remember { mutableStateOf(repo.lastFilter) }
     var quality by remember { mutableStateOf(repo.lastQuality) }
+    var ocr by remember { mutableStateOf(repo.ocrByDefault) }
+    var suggested by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        if (appendTo == null) {
+            suggested = withContext(Dispatchers.Default) {
+                val bmp = repo.preview(images[0], false, ScanFilter.ORIGINAL, 1600) ?: return@withContext null
+                val s = Ocr.suggestName(Ocr.lines(bmp), bmp.height)
+                bmp.recycle()
+                s
+            }
+        }
+    }
     var confirmDiscard by remember { mutableStateOf(false) }
     val pager = rememberPagerState { images.size }
 
@@ -200,6 +217,14 @@ fun ReviewScanScreen(
 
                 if (appendTo == null) {
                     NameTextField(value = name, onValueChange = { name = it }, label = "Nombre del documento")
+                    suggested?.let { sug ->
+                        if (sug != name) {
+                            AssistChip(
+                                onClick = { name = sug },
+                                label = { Text("Usar nombre leído: «$sug»", maxLines = 1) },
+                            )
+                        }
+                    }
                 } else {
                     Text("Se agregarán al final de \"$appendTo\".", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -210,6 +235,14 @@ fun ReviewScanScreen(
                         Text("Corrige hojas o tiquetes torcidos o curvados", style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(checked = straighten, onCheckedChange = { straighten = it })
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reconocer texto (OCR)", fontWeight = FontWeight.SemiBold)
+                        Text("Permite buscar y copiar el texto del PDF", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = ocr, onCheckedChange = { ocr = it })
                 }
 
                 Text("Calidad", fontWeight = FontWeight.SemiBold)
@@ -229,7 +262,7 @@ fun ReviewScanScreen(
 
                 Spacer(Modifier.height(4.dp))
                 Button(
-                    onClick = { onSave(ScanChoice(name, straighten, filter, quality)) },
+                    onClick = { onSave(ScanChoice(name, straighten, filter, quality, ocr)) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (appendTo != null) "Agregar ${images.size} página(s)" else "Guardar PDF") }
             }

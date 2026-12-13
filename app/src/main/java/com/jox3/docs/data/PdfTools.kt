@@ -14,6 +14,9 @@ import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -202,11 +205,44 @@ object PdfTools {
                 val page = PDPage(PDRectangle(w, h))
                 doc.addPage(page)
                 val img = JPEGFactory.createFromByteArray(doc, p.jpeg)
-                PDPageContentStream(doc, page).use { cs -> cs.drawImage(img, 0f, 0f, w, h) }
+                PDPageContentStream(doc, page).use { cs ->
+                    cs.drawImage(img, 0f, 0f, w, h)
+                    // Texto invisible (OCR) para poder buscar y copiar
+                    for (run in JpegPdfWriter.textRuns(p)) {
+                        try {
+                            cs.beginText()
+                            cs.setFont(PDType1Font.HELVETICA, run.size)
+                            cs.setRenderingMode(RenderingMode.NEITHER)
+                            cs.setHorizontalScaling(run.scale)
+                            cs.newLineAtOffset(run.x, run.y)
+                            cs.showText(run.text)
+                            cs.endText()
+                        } catch (_: Exception) {
+                            runCatching { cs.endText() }
+                        }
+                    }
+                }
             }
             doc.save(out)
         }
     }
+
+    /** Texto de cada página (vacío si la página es solo imagen). */
+    suspend fun extractText(ctx: Context, uri: Uri, name: String, password: String? = null): List<String> =
+        withContext(Dispatchers.IO) {
+            load(ctx, uri, name, password).use { doc ->
+                val stripper = PDFTextStripper()
+                (1..doc.numberOfPages).map { n ->
+                    stripper.startPage = n
+                    stripper.endPage = n
+                    try {
+                        stripper.getText(doc).trim()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                }
+            }
+        }
 
     fun sizeOf(ctx: Context, uri: Uri): Long = try {
         ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1

@@ -133,14 +133,16 @@ class DocRepository(private val ctx: Context) {
         straighten: Boolean,
         filter: ScanFilter,
         quality: ScanQuality,
+        ocr: Boolean,
         onProgress: (String) -> Unit,
     ): File = withContext(Dispatchers.Default) {
         val pages = images.mapIndexed { i, uri ->
-            onProgress("Procesando página ${i + 1} de ${images.size}…")
-            preparePage(uri, straighten, filter, quality)
+            onProgress(if (ocr) "Procesando y leyendo página ${i + 1} de ${images.size}…" else "Procesando página ${i + 1} de ${images.size}…")
+            preparePage(uri, straighten, filter, quality, ocr)
         }
         val out = uniqueFile(scansDir, cleanFileName(name).ifEmpty { defaultScanName() } + ".pdf")
         JpegPdfWriter.write(pages, out)
+        saveText(out, pages, append = false)
         out
     }
 
@@ -151,12 +153,13 @@ class DocRepository(private val ctx: Context) {
         straighten: Boolean,
         filter: ScanFilter,
         quality: ScanQuality,
+        ocr: Boolean,
         onProgress: (String) -> Unit,
     ): DocItem = withContext(Dispatchers.Default) {
         val file = File(Uri.parse(item.uri).path ?: throw IOException("Archivo no válido"))
         val added = images.mapIndexed { i, uri ->
             onProgress("Procesando página nueva ${i + 1} de ${images.size}…")
-            preparePage(uri, straighten, filter, quality)
+            preparePage(uri, straighten, filter, quality, ocr)
         }
         onProgress("Guardando…")
         val tmp = File(file.parentFile, ".tmp-${System.currentTimeMillis()}.pdf")
@@ -171,6 +174,7 @@ class DocRepository(private val ctx: Context) {
             tmp.delete()
             throw IOException("No se pudo guardar el documento")
         }
+        saveText(file, added, append = true)
         removeRecent(item.uri)
         itemForFile(file)
     }
@@ -183,10 +187,11 @@ class DocRepository(private val ctx: Context) {
     ): File = withContext(Dispatchers.Default) {
         val pages = images.mapIndexed { i, uri ->
             onProgress("Agregando imagen ${i + 1} de ${images.size}…")
-            preparePage(uri, false, ScanFilter.ORIGINAL, ScanQuality.HIGH)
+            preparePage(uri, false, ScanFilter.ORIGINAL, ScanQuality.HIGH, ocrByDefault)
         }
         val out = uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Imágenes" } + ".pdf")
         JpegPdfWriter.write(pages, out)
+        saveText(out, pages, append = false)
         out
     }
 
@@ -194,7 +199,124 @@ class DocRepository(private val ctx: Context) {
     fun newOutputFile(name: String): File =
         uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Documento" } + ".pdf")
 
-    private fun preparePage(uri: Uri, straighten: Boolean, filter: ScanFilter, quality: ScanQuality): JpegPdfWriter.Page {
+    // ---------- Texto reconocido (OCR) ----------
+
+    private val textDir: File = File(scansDir, ".texto").apply { mkdirs() }
+
+    var ocrByDefault: Boolean
+        get() = prefs.getBoolean("ocr", true)
+        set(v) = prefs.edit().putBoolean("ocr", v).apply()
+
+    private fun textFile(pdf: File) = File(textDir, pdf.name + ".txt")
+
+    private fun saveText(pdf: File, pages: List<JpegPdfWriter.Page>, append: Boolean) {
+        val text = pages.joinToString("\n\n") { Ocr.plainText(it.lines) }.trim()
+        if (text.isEmpty() && append) return
+        val f = textFile(pdf)
+        if (append && f.exists()) f.appendText("\n\n" + text) else f.writeText(text)
+    }
+
+    /** Texto de todos los archivos de Mis archivos (para buscar por contenido). */
+    fun allTexts(): Map<String, String> =
+        (scansDir.listFiles { f -> f.isFile && f.extension.equals("pdf", true) } ?: emptyArray()).mapNotNull { pdf ->
+            val t = textFile(pdf)
+            if (t.exists()) Uri.fromFile(pdf).toString() to t.readText() else null
+        }.toMap()
+
+    /** Lee el texto de un PDF: primero el que ya trae; si no tiene, con OCR. */
+    suspend fun documentText(item: DocItem, onProgress: (String) -> Unit): String = withContext(Dispatchers.Default) {
+        val uri = Uri.parse(item.uri)
+        val existing = try {
+            PdfTools.extractText(ctx, uri, item.name)
+        } catch (e: PasswordNeededException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (existing.joinToString("").trim().length > 20) {
+            return@withContext existing.mapIndexed { i, t -> "— Página ${i + 1} —\n$t" }.joinToString("\n\n")
+        }
+        val pages = renderPdfPages(uri, onProgress) { bmp, i, total ->
+            onProgress("Leyendo página ${i + 1} de $total…")
+            Ocr.plainText(Ocr.lines(bmp))
+        }
+        pages.mapIndexed { i, t -> "— Página ${i + 1} —\n$t" }.joinToString("\n\n")
+    }
+
+    /** Texto de una imagen con OCR. */
+    suspend fun imageText(uri: Uri): String = withContext(Dispatchers.Default) {
+        val bmp = decodeScaled(uri, 3000) ?: return@withContext ""
+        val t = Ocr.plainText(Ocr.lines(bmp))
+        bmp.recycle()
+        t
+    }
+
+    /** Crea una copia del PDF con texto buscable (para escaneos viejos o PDF de solo imágenes). */
+    suspend fun makeSearchable(item: DocItem, onProgress: (String) -> Unit): File = withContext(Dispatchers.Default) {
+        val pages = renderPdfPages(Uri.parse(item.uri), onProgress) { bmp, i, total ->
+            onProgress("Leyendo página ${i + 1} de $total…")
+            val lines = Ocr.lines(bmp)
+            val bytes = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
+            JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height, lines)
+        }
+        val out = newOutputFile(item.name.substringBeforeLast('.') + " (con texto)")
+        onProgress("Guardando…")
+        JpegPdfWriter.write(pages, out)
+        saveText(out, pages, append = false)
+        out
+    }
+
+    /** Dibuja cada página del PDF (≈200 ppp) y aplica [block] sobre ella. */
+    private suspend fun <T> renderPdfPages(
+        uri: Uri,
+        onProgress: (String) -> Unit,
+        block: suspend (android.graphics.Bitmap, Int, Int) -> T,
+    ): List<T> {
+        val pfd = ctx.contentResolver.openFileDescriptor(uri, "r") ?: throw IOException("No se pudo abrir")
+        val renderer = try {
+            android.graphics.pdf.PdfRenderer(pfd)
+        } catch (e: SecurityException) {
+            pfd.close()
+            throw PasswordNeededException("Este PDF")
+        }
+        try {
+            val total = renderer.pageCount
+            val result = ArrayList<T>()
+            for (i in 0 until total) {
+                onProgress("Preparando página ${i + 1} de $total…")
+                val page = renderer.openPage(i)
+                val bmp = try {
+                    var w = (page.width * 200 / 72f).toInt()
+                    var h = (page.height * 200 / 72f).toInt()
+                    val side = maxOf(w, h)
+                    if (side > 3000) {
+                        val f = 3000f / side; w = (w * f).toInt(); h = (h * f).toInt()
+                    }
+                    val b = android.graphics.Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+                    b.eraseColor(android.graphics.Color.WHITE)
+                    page.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    b
+                } finally {
+                    page.close()
+                }
+                result.add(block(bmp, i, total))
+                bmp.recycle()
+            }
+            return result
+        } finally {
+            renderer.close()
+            pfd.close()
+        }
+    }
+
+    private suspend fun preparePage(
+        uri: Uri,
+        straighten: Boolean,
+        filter: ScanFilter,
+        quality: ScanQuality,
+        ocr: Boolean,
+    ): JpegPdfWriter.Page {
         var bmp = decodeScaled(uri, quality.maxSide) ?: throw IOException("No se pudo leer una página")
         if (straighten) {
             val fixed = try {
@@ -216,9 +338,10 @@ class DocRepository(private val ctx: Context) {
                 bmp.recycle(); bmp = filtered
             }
         }
+        val lines = if (ocr) Ocr.lines(bmp) else emptyList()
         val bytes = java.io.ByteArrayOutputStream()
         bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality.jpeg, bytes)
-        val page = JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height)
+        val page = JpegPdfWriter.Page(bytes.toByteArray(), bmp.width, bmp.height, lines)
         bmp.recycle()
         return page
     }
@@ -288,12 +411,15 @@ class DocRepository(private val ctx: Context) {
         val target = File(f.parentFile, clean)
         if (target.exists() && target != f) return null
         if (!f.renameTo(target)) return null
+        textFile(f).let { if (it.exists()) it.renameTo(textFile(target)) }
         removeRecent(item.uri)
         return itemForFile(target)
     }
 
     fun deleteScan(item: DocItem) {
-        File(Uri.parse(item.uri).path ?: return).delete()
+        val f = File(Uri.parse(item.uri).path ?: return)
+        f.delete()
+        textFile(f).delete()
         removeRecent(item.uri)
     }
 

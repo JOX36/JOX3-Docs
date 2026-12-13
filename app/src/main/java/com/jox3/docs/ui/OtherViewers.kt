@@ -78,6 +78,8 @@ class ScanActions(
 class ViewerExtras(
     val onExport: () -> Unit,
     val onTool: (Tool) -> Unit,
+    val onShowText: () -> Unit,
+    val onMakeSearchable: () -> Unit,
 )
 
 @Composable
@@ -89,7 +91,7 @@ fun ViewerScreen(
 ) {
     when (item.type) {
         DocType.PDF -> PdfViewerScreen(item, onBack, scanActions, extras)
-        DocType.IMAGE -> ImageViewerScreen(item, onBack)
+        DocType.IMAGE -> ImageViewerScreen(item, onBack, extras)
         DocType.TEXT -> TextViewerScreen(item, onBack)
         DocType.EXCEL -> OfficeViewerScreen(item, OfficeKind.SHEET, onBack, extras)
         DocType.WORD ->
@@ -127,7 +129,7 @@ private fun SimpleTopBar(item: DocItem, onBack: () -> Unit, extra: @Composable (
 // ---------------- Imágenes ----------------
 
 @Composable
-fun ImageViewerScreen(item: DocItem, onBack: () -> Unit) {
+fun ImageViewerScreen(item: DocItem, onBack: () -> Unit, extras: ViewerExtras? = null) {
     val ctx = LocalContext.current
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -143,7 +145,11 @@ fun ImageViewerScreen(item: DocItem, onBack: () -> Unit) {
         }
     }
 
-    Scaffold(topBar = { SimpleTopBar(item, onBack) }) { pad ->
+    Scaffold(topBar = {
+        SimpleTopBar(item, onBack) {
+            if (extras != null) TextButton(onClick = extras.onShowText) { Text("Copiar texto") }
+        }
+    }) { pad ->
         Box(
             Modifier
                 .padding(pad)

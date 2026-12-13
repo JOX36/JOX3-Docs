@@ -33,6 +33,10 @@ fun NameTextField(
     // Justo después de enfocar, el toque mueve el cursor; ese primer cambio se ignora
     var keepSelection by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    // Si el nombre cambia desde afuera (por ejemplo, un nombre sugerido), se actualiza
+    LaunchedEffect(value) {
+        if (value != field.text) field = TextFieldValue(value, TextRange(0, value.length))
+    }
 
     OutlinedTextField(
         value = field,
