@@ -12,6 +12,7 @@ App Android para abrir documentos y escanear, sin publicidad.
 - Visor de Word (.docx) y Excel (.xlsx, .xls, .ods, .csv) con pestañas de hojas, búsqueda dentro del documento, modo noche y guardar como PDF.
 - Herramientas PDF: unir, dividir, organizar páginas (girar, ordenar, quitar), comprimir, poner y quitar contraseña, fotos a PDF.
 - Abrir PDF con contraseña y guardar copia en el celular.
+- Leer texto (OCR): PDF escaneados buscables, copiar texto de PDF e imágenes, nombre sugerido, búsqueda por contenido.
 - Recientes y búsqueda por nombre.
 - "Abrir con" y "Compartir con" desde WhatsApp, Gmail, Descargas, etc.
 - Actualización automática desde los releases (se instala encima, sin desinstalar).

@@ -85,6 +85,9 @@ dependencies {
     implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
+    // Leer texto (OCR) en el celular, sin internet
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 

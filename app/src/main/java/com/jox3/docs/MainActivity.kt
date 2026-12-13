@@ -133,6 +133,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Texto leído pendiente de mostrar (título y cómo leerlo). */
+    private class TextJob(val title: String, val load: suspend ((String) -> Unit) -> String)
+    private var textJob by mutableStateOf<TextJob?>(null)
+
+    private fun showText(item: DocItem) {
+        textJob = if (item.type == com.jox3.docs.data.DocType.IMAGE) {
+            TextJob("Texto de la imagen") { _ -> repo.imageText(Uri.parse(item.uri)) }
+        } else {
+            TextJob("Texto del documento") { progress -> repo.documentText(item, progress) }
+        }
+    }
+
+    private fun makeSearchable(item: DocItem) {
+        lifecycleScope.launch {
+            loading = true
+            try {
+                val f = repo.makeSearchable(item) { progressText = it }
+                refreshTick++
+                toast(this@MainActivity, "Listo: ahora se puede buscar y copiar el texto")
+                open(repo.itemForFile(f))
+            } catch (e: com.jox3.docs.data.PasswordNeededException) {
+                toast(this@MainActivity, "Este PDF tiene contraseña. Primero usa \"Quitar contraseña\".")
+            } catch (e: Throwable) {
+                toast(this@MainActivity, "No se pudo: ${e.message}")
+            } finally {
+                loading = false
+                progressText = null
+            }
+        }
+    }
+
     private fun exportCopy(item: DocItem) {
         exportItem = item
         exportLauncher.launch(item.name to item.mime)
@@ -207,15 +238,16 @@ class MainActivity : ComponentActivity() {
         repo.straightenByDefault = straighten
         repo.lastFilter = choice.filter
         repo.lastQuality = choice.quality
+        repo.ocrByDefault = choice.ocr
         lifecycleScope.launch {
             loading = true
             try {
                 val target = p.appendTo
                 val item = if (target != null) {
-                    repo.appendToScan(target, p.images, straighten, choice.filter, choice.quality) { progressText = it }
+                    repo.appendToScan(target, p.images, straighten, choice.filter, choice.quality, choice.ocr) { progressText = it }
                         .also { toast(this@MainActivity, "Páginas agregadas") }
                 } else {
-                    repo.itemForFile(repo.createScan(name, p.images, straighten, choice.filter, choice.quality) { progressText = it })
+                    repo.itemForFile(repo.createScan(name, p.images, straighten, choice.filter, choice.quality, choice.ocr) { progressText = it })
                         .also { toast(this@MainActivity, "Guardado en Mis archivos") }
                 }
                 refreshTick++
@@ -307,6 +339,8 @@ class MainActivity : ComponentActivity() {
                             extras = ViewerExtras(
                                 onExport = { exportCopy(item) },
                                 onTool = { tool -> screen = Screen.Tools(item, tool) },
+                                onShowText = { showText(item) },
+                                onMakeSearchable = { makeSearchable(item) },
                             ),
                         )
                     }
@@ -369,6 +403,10 @@ class MainActivity : ComponentActivity() {
                 onSave = { choice -> saveScan(p, choice) },
                 onDiscard = { pendingScan = null },
             )
+        }
+
+        textJob?.let { job ->
+            com.jox3.docs.ui.TextResultScreen(title = job.title, load = job.load, onClose = { textJob = null })
         }
 
         update?.let { UpdateDialog(it, onDismiss = { update = null }) }

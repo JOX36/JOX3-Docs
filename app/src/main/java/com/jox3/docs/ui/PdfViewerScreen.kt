@@ -39,6 +39,16 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -195,6 +205,7 @@ fun PdfViewerScreen(
     val hScroll = rememberScrollState()
 
     var askPassword by remember { mutableStateOf(false) }
+    var openedUri by remember { mutableStateOf<Uri?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
     var unlocking by remember { mutableStateOf(false) }
     LaunchedEffect(item.uri) {
@@ -215,6 +226,7 @@ fun PdfViewerScreen(
                 val tmp = java.io.File(ctx.cacheDir, "abierto-con-clave.pdf")
                 PdfTools.unlock(ctx, Uri.parse(item.uri), item.name, pwd, tmp)
                 doc = PdfDoc.open(ctx, Uri.fromFile(tmp))
+                openedUri = Uri.fromFile(tmp)
                 askPassword = false
             } catch (e: WrongPasswordException) {
                 passwordError = "Contraseña incorrecta"
@@ -232,9 +244,71 @@ fun PdfViewerScreen(
     val total = doc?.sizes?.size ?: 0
     val current by remember { derivedStateOf { listState.firstVisibleItemIndex + 1 } }
 
+    // ---- Buscar en el PDF ----
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var pageTexts by remember { mutableStateOf<List<String>?>(null) }
+    var results by remember { mutableStateOf<List<Pair<Int, String>>?>(null) }
+    var searchMsg by remember { mutableStateOf<String?>(null) }
+    var searchBusy by remember { mutableStateOf(false) }
+
+    fun runSearch() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        searchBusy = true
+        searchMsg = null
+        scope.launch {
+            try {
+                val texts = pageTexts ?: PdfTools.extractText(ctx, openedUri ?: Uri.parse(item.uri), item.name).also { pageTexts = it }
+                if (texts.all { it.isBlank() }) {
+                    results = emptyList()
+                    searchMsg = "Este PDF no tiene texto (es solo imagen). Usa ⋮ → \"Hacer buscable (OCR)\"."
+                } else {
+                    val found = findInPages(texts, q)
+                    results = found
+                    searchMsg = if (found.isEmpty()) "No se encontró \"$q\"." else null
+                }
+            } catch (e: Throwable) {
+                searchMsg = "No se pudo buscar: ${e.message}"
+            } finally {
+                searchBusy = false
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (searching) TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { searching = false; results = null; searchMsg = null }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Cerrar búsqueda")
+                    }
+                },
+                title = {
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                    TextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Buscar en el PDF") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus),
+                    )
+                },
+                actions = {
+                    IconButton(onClick = { runSearch() }, enabled = query.isNotBlank() && !searchBusy) {
+                        Icon(Icons.Filled.Search, contentDescription = "Buscar")
+                    }
+                },
+            ) else TopAppBar(
                 title = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -242,6 +316,9 @@ fun PdfViewerScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { searching = true }, enabled = doc != null) {
+                        Icon(Icons.Filled.Search, contentDescription = "Buscar en el PDF")
+                    }
                     IconButton(onClick = { shareDoc(ctx, item) }) {
                         Icon(Icons.Filled.Share, contentDescription = "Compartir")
                     }
@@ -285,6 +362,15 @@ fun PdfViewerScreen(
                                 onClick = { scale = 1f; menu = false },
                             )
                             if (extras != null) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Ver y copiar texto") },
+                                    onClick = { menu = false; extras.onShowText() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Hacer buscable (OCR)") },
+                                    onClick = { menu = false; extras.onMakeSearchable() },
+                                )
                                 HorizontalDivider()
                                 Tool.entries.filter { it != Tool.MERGE && it != Tool.IMAGES }.forEach { t ->
                                     DropdownMenuItem(
@@ -382,7 +468,43 @@ fun PdfViewerScreen(
                         }
                     }
 
-                    if (total > 0) {
+                    if (searching && (searchBusy || results != null || searchMsg != null)) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp),
+                            tonalElevation = 6.dp,
+                            shadowElevation = 6.dp,
+                        ) {
+                            Column {
+                                if (searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                searchMsg?.let { Text(it, modifier = Modifier.padding(16.dp)) }
+                                val r = results
+                                if (!r.isNullOrEmpty()) {
+                                    Text(
+                                        "${r.size} resultado(s) — toca para ir",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                                    )
+                                    LazyColumn {
+                                        items(r.size) { k ->
+                                            val (page, snippet) = r[k]
+                                            Text(
+                                                "Pág. ${page + 1}: $snippet",
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { scope.launch { listState.scrollToItem(page) } }
+                                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (total > 0) {
                         Surface(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -529,4 +651,26 @@ private fun PdfPage(doc: PdfDoc, index: Int, renderW: Int, night: Boolean) {
             )
         }
     }
+}
+
+/** Busca sin importar mayúsculas ni tildes. Devuelve (página, fragmento). */
+private fun findInPages(texts: List<String>, query: String): List<Pair<Int, String>> {
+    fun norm(x: String) = java.text.Normalizer.normalize(x, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "").lowercase()
+    val q = norm(query)
+    val out = ArrayList<Pair<Int, String>>()
+    texts.forEachIndexed { page, raw ->
+        val flat = raw.replace(Regex("\\s+"), " ")
+        val n = norm(flat)
+        var idx = n.indexOf(q)
+        var count = 0
+        while (idx >= 0 && count < 5) {
+            val a = (idx - 40).coerceAtLeast(0)
+            val b = (idx + q.length + 60).coerceAtMost(flat.length)
+            out.add(page to ((if (a > 0) "…" else "") + flat.substring(a, b) + (if (b < flat.length) "…" else "")))
+            idx = n.indexOf(q, idx + q.length)
+            count++
+        }
+    }
+    return out
 }

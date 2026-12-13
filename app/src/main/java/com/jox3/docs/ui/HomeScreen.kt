@@ -104,14 +104,18 @@ fun HomeScreen(
     var renaming by remember { mutableStateOf<DocItem?>(null) }
     var deleting by remember { mutableStateOf<DocItem?>(null) }
 
+    var texts by remember { mutableStateOf(emptyMap<String, String>()) }
     LaunchedEffect(refreshKey, localRefresh) {
         recents = withContext(Dispatchers.IO) { repo.recents() }
         scans = withContext(Dispatchers.IO) { repo.scans() }
+        texts = withContext(Dispatchers.IO) { repo.allTexts() }
     }
 
     val isScans = tab == 1
+    // Busca por nombre y también dentro del texto leído de los escaneos
     val list = (if (isScans) scans else recents).filter {
-        query.isBlank() || it.name.contains(query.trim(), ignoreCase = true)
+        val q = query.trim()
+        q.isEmpty() || it.name.contains(q, ignoreCase = true) || (texts[it.uri]?.contains(q, ignoreCase = true) == true)
     }
 
     // ---- Selección múltiple ----
@@ -245,7 +249,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                placeholder = { Text("Buscar por nombre") },
+                placeholder = { Text("Buscar por nombre o contenido") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
