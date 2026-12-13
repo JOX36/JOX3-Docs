@@ -69,6 +69,7 @@ import kotlin.math.max
 /** Opciones extra cuando el documento es uno de "Mis escaneos". */
 class ScanActions(
     val onAddPages: () -> Unit,
+    val onAddPagesHd: () -> Unit,
     val onRename: (String) -> Unit,
     val onDelete: () -> Unit,
 )
