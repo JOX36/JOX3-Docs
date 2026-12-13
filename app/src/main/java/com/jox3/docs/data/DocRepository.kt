@@ -199,6 +199,50 @@ class DocRepository(private val ctx: Context) {
     fun newOutputFile(name: String): File =
         uniqueFile(scansDir, cleanFileName(name).ifEmpty { "Documento" } + ".pdf")
 
+    // ---------- Firmas y sellos ----------
+
+    private val signDir: File = File(ctx.filesDir, "firmas").apply { mkdirs() }
+    private val stampDir: File = File(ctx.cacheDir, "sellos").apply { mkdirs() }
+
+    fun signatures(): List<File> =
+        (signDir.listFiles { f -> f.extension.equals("png", true) } ?: emptyArray()).sortedByDescending { it.lastModified() }
+
+    fun saveSignature(bmp: android.graphics.Bitmap): File {
+        val f = File(signDir, "firma_${System.currentTimeMillis()}.png")
+        f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        return f
+    }
+
+    /** Copia una imagen elegida (sello, logo, foto) para ponerla en un PDF. */
+    fun importStamp(uri: Uri): File? = try {
+        val bmp = decodeScaledRaw(uri, 1600)
+        if (bmp == null) {
+            null
+        } else {
+            val png = bmp.hasAlpha()
+            val f = File(stampDir, "img_${System.currentTimeMillis()}." + if (png) "png" else "jpg")
+            f.outputStream().use {
+                bmp.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 92, it)
+            }
+            bmp.recycle()
+            f
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Como decodeScaled pero conservando la transparencia (para sellos y logos PNG). */
+    private fun decodeScaledRaw(uri: Uri, maxSide: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        return ctx.contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }
+
     // ---------- Texto reconocido (OCR) ----------
 
     private val textDir: File = File(scansDir, ".texto").apply { mkdirs() }

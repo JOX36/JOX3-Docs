@@ -80,6 +80,8 @@ class ViewerExtras(
     val onTool: (Tool) -> Unit,
     val onShowText: () -> Unit,
     val onMakeSearchable: () -> Unit,
+    val onEdit: () -> Unit,
+    val onForm: () -> Unit,
 )
 
 @Composable

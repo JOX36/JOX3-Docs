@@ -152,6 +152,7 @@ fun ToolsScreen(
     presetTool: Tool?,
     onBack: () -> Unit,
     onResult: (DocItem) -> Unit,
+    onEdit: (Uri, Boolean) -> Unit = { _, _ -> },
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -178,6 +179,12 @@ fun ToolsScreen(
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { u -> if (files.none { it.uri == u }) files.add(describe(ctx, u)) }
         if (files.isEmpty() && presetTool == null) tool = null
+    }
+
+    // Editar/firmar o llenar formulario: se elige el PDF y se abre el editor
+    var editForm by remember { mutableStateOf(false) }
+    val pickForEdit = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onEdit(uri, editForm)
     }
 
     fun choose(t: Tool) {
@@ -237,6 +244,22 @@ fun ToolsScreen(
             val t = tool
             if (t == null) {
                 LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                    item {
+                        ListItem(
+                            modifier = Modifier.clickable { editForm = false; pickForEdit.launch(arrayOf("application/pdf")) },
+                            leadingContent = { Badge("✍", 0xFF37474F) },
+                            headlineContent = { Text("Editar o firmar PDF", fontWeight = FontWeight.SemiBold) },
+                            supportingContent = { Text("Escribir, resaltar, dibujar, firmar, poner sellos") },
+                        )
+                    }
+                    item {
+                        ListItem(
+                            modifier = Modifier.clickable { editForm = true; pickForEdit.launch(arrayOf("application/pdf")) },
+                            leadingContent = { Badge("☑", 0xFF455A64) },
+                            headlineContent = { Text("Llenar formulario", fontWeight = FontWeight.SemiBold) },
+                            supportingContent = { Text("Completa los campos de un PDF con formulario") },
+                        )
+                    }
                     itemsIndexed(Tool.entries.toList()) { _, item ->
                         ListItem(
                             modifier = Modifier.clickable { choose(item) },
